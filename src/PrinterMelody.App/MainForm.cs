@@ -10,6 +10,12 @@ public sealed class MainForm : Form
     private readonly VisualizerControl _visualizer = new() { Size = new Size(200, 44) };
     private readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 20 };
     private readonly ToolTip _tips = new() { AutoPopDelay = 8000, InitialDelay = 350, ReshowDelay = 120 };
+    private TutorialWizard? _wizard;
+    private Control _transportBar = null!;
+    private Control _editStrip = null!;
+    private Control _editorHost = null!;
+    private Control _scopeHost = null!;
+    private Control _bottomDeck = null!;
 
     // 3-slot Sound Pack (mode1 = Start print, mode2 = End print, mode3 = Alert)
     private readonly Melody[] _slots =
@@ -180,23 +186,52 @@ public sealed class MainForm : Form
         DragDrop += OnFileDrop;
         _uiTimer.Tick += (_, _) => OnUiTimerTick();
 
-        var editorHost = new Panel
+        _editorHost = new Panel
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(8, 8, 10, 8),
             BackColor = Theme.BgWindow,
         };
-        editorHost.Controls.Add(_pianoRoll);
+        _editorHost.Controls.Add(_pianoRoll);
 
         var centerSplit = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgWindow };
-        centerSplit.Controls.Add(editorHost);
+        centerSplit.Controls.Add(_editorHost);
         centerSplit.Controls.Add(_browser);
 
+        _bottomDeck = BuildBottomDeck();
+        _editStrip = BuildEditStrip();
+        _transportBar = BuildTransportBar();
+
         Controls.Add(centerSplit);
-        Controls.Add(BuildBottomDeck());
+        Controls.Add(_bottomDeck);
         Controls.Add(BuildStatusBar());
-        Controls.Add(BuildEditStrip());
-        Controls.Add(BuildTransportBar());
+        Controls.Add(_editStrip);
+        Controls.Add(_transportBar);
+
+        _wizard = new TutorialWizard(
+            this,
+            new Control[] { _transportBar, _editStrip, _browser, _editorHost, _bottomDeck },
+            new List<TutorialWizard.Step>
+            {
+                new("Melody Library",
+                    "Browse 22 built-in presets (OK / ATT) and your saved USER melodies from the exe folder (Melodies\\). Search, filter, single-click to load, or click Play / double-click to preview. Right-click USER entries to delete.",
+                    _browser, "right"),
+                new("Sound Pack Slots & Transport",
+                    "Switch between START (mode 1), END (mode 2), and ALERT (mode 3) printer sounds. Play, loop, adjust BPM, generate instant phrases with Gen, import RTTTL or MIDI, or export WAV / SH files.",
+                    _transportBar, "below"),
+                new("Musical & Editing Strip",
+                    "Toggle Library, set SNAP grid, highlight notes in a SCALE, record step-by-step with STEP, Undo/Redo, transpose octaves/semitones, halve/double speed, reverse, fit zoom, and pick Soft or Piezo preview tone.",
+                    _editStrip, "below"),
+                new("Interactive Piano Roll",
+                    "Click empty cells to add notes (with ghost preview). Drag the body to move, drag the right edge to resize, right-click or double-click to delete, Shift+drag to multi-select, and use Z-M / Q-I keys to play live.",
+                    _editorHost, "center"),
+                new("Live Oscilloscope",
+                    "Watch the real audio waveform in real time while playing a melody or clicking keys (SOFT LIVE / PIEZO LIVE) to check sharpness and gaps before sending to the printer.",
+                    _scopeHost, "above-left"),
+                new("Printer Deploy & Auto-Discovery",
+                    "Click Find to auto-discover your Moonraker printer IP (read-only). Enter SSH credentials, click Test to hear the active slot, Restore to revert backup, or Install Slot / Install Pack (3). Blocked automatically while printing.",
+                    _bottomDeck, "above"),
+            });
 
         Load += (_, _) =>
         {
@@ -205,10 +240,12 @@ public sealed class MainForm : Form
             SwitchSlot(0, savePrevious: false);
             _uiTimer.Start();
             SetStatus("Studio ready · Drag & drop .mid / .json files, pick from Library, or hit Gen!");
+            BeginInvoke(() => _wizard?.Start());
         };
 
         FormClosed += (_, _) =>
         {
+            _wizard?.Stop();
             _uiTimer.Stop();
             _previewer.Dispose();
             _tips.Dispose();
@@ -274,12 +311,13 @@ public sealed class MainForm : Form
         var right = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
-            Width = 228,
+            Width = 264,
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false,
             BackColor = Color.Transparent,
             Padding = new Padding(0, 12, 0, 0),
         };
+        right.Controls.Add(Theme.CreateButton("?", (_, _) => _wizard?.Start(), width: 28, height: 26, "Restart interactive tutorial wizard", _tips));
         right.Controls.Add(Theme.CreateButton("SH", (_, _) => ExportShell(), width: 42, height: 26, "Export PWM shell sequence (.sh)", _tips));
         right.Controls.Add(Theme.CreateButton("WAV", (_, _) => ExportWav(), width: 46, height: 26, "Export audio preview (.wav)", _tips));
         right.Controls.Add(Theme.CreateButton("Save", (_, _) => SaveJson(), width: 50, height: 26, "Save active slot JSON (Ctrl+S)", _tips));
@@ -378,9 +416,9 @@ public sealed class MainForm : Form
         };
 
         // Live Oscilloscope on left
-        var scopeHost = new Panel { Dock = DockStyle.Left, Width = 216, Padding = new Padding(0, 13, 14, 13), BackColor = Color.Transparent };
+        _scopeHost = new Panel { Dock = DockStyle.Left, Width = 216, Padding = new Padding(0, 13, 14, 13), BackColor = Color.Transparent };
         _visualizer.Dock = DockStyle.Fill;
-        scopeHost.Controls.Add(_visualizer);
+        _scopeHost.Controls.Add(_visualizer);
 
         // Connection fields in center
         var left = new FlowLayoutPanel
@@ -415,7 +453,7 @@ public sealed class MainForm : Form
 
         bar.Controls.Add(left);
         bar.Controls.Add(right);
-        bar.Controls.Add(scopeHost);
+        bar.Controls.Add(_scopeHost);
         return bar;
     }
 
