@@ -1,53 +1,60 @@
-# Creality SPARKX Melody
+# Creality SPARKX Melody Studio
 
-Compose a custom start/end print melody for the **Creality SPARKX i7** 3D printer and install it over SSH, replacing the stock buzzer tunes. Includes a local audio preview.
+A dark-theme **Piano Roll DAW** for composing custom start/end/alert melodies for the **Creality SPARKX i7** 3D printer and installing them over SSH, replacing the stock buzzer tunes. Includes instant note auditioning, local audio preview with smooth envelopes, and 22 built-in presets.
 
 > Unofficial community tool. Not affiliated with or endorsed by Creality.
 
-<img width="626" height="553" alt="Screenshot 2026-11-13 125507" src="https://github.com/user-attachments/assets/9dbdcaf1-de0b-42e1-bdb9-3d8ba60a4923" />
+## What's New in v1.1.0
+
+- **Dark Piano Roll DAW:** Replaced the legacy note list with a custom-drawn, double-buffered monophonic piano roll (`C4`-`C7`) with clickable piano keys, click-to-place notes, drag-to-move, drag-edge-to-resize, right-click delete, live playhead, undo stack (60 steps), loop mode, transpose, and dark native Windows titlebar.
+- **Strict Neutral Dark Palette:** Pure monochrome grays (`R == G == B`) with a single emerald accent (`#10B981`).
+- **22 Built-In Presets:** Verified iconic melodies cross-checked against published sheet-music and Arduino `tone()` references (marked with a checkmark), plus adapted/conflicting melodies explicitly flagged with `(ATT)`.
+- **Cleaner Audio Preview:** Added 3 ms fade-in / 6 ms fade-out envelopes per note to prevent square-wave clicks and popping, plus instant auditioning while clicking keys or dragging notes.
+- **Unified Project & Metadata:** Merged `PrinterMelody.Core` into `src/PrinterMelody.App/Core`, added multi-resolution `Resources/app.ico`, and populated complete assembly metadata (`SparkXMelodyStudio.exe`).
 
 ## How it works
 
-The printer does not play audio files for these sounds. `/usr/bin/beep_sound.sh` drives a PWM
-buzzer and contains three tunes (`mode1_sequence` start, `mode2_sequence` end, `mode3_sequence`
-alert). Creality SPARKX Melody:
+The printer does not play audio files for these sounds. `/usr/bin/beep_sound.sh` drives a PWM buzzer and contains three tunes (`mode1_sequence` start, `mode2_sequence` end, `mode3_sequence` alert). Creality SPARKX Melody Studio:
 
-1. builds a list of notes (note, octave, length in beats, BPM);
-2. converts them to PWM `period` / `duty_cycle` values (period = 1e9 / frequency, 50% duty);
+1. lets you compose melodies visually on the Piano Roll (or pick a preset);
+2. converts them to PWM `period` / `duty_cycle` values (`period = 1e9 / frequency`, 50% duty);
 3. backs up the stock script once to `/mnt/UDISK/audio_backup/beep_sound.sh.orig`;
-4. patches the selected mode functions, checks the result with `sh -n`, and installs it.
-
-A local preview renders the melody as a square wave (NAudio).
+4. patches the selected mode functions, checks syntax with `sh -n`, and installs safely.
 
 ## Requirements
 
-- Windows, .NET 8 SDK
+- Windows 10/11 (64-bit), .NET 8 SDK
 - Printer with root access enabled (SPARKX i7: *Settings > Root access*)
 
 ## Build and test
 
-```
+```powershell
 dotnet build -c Release
 dotnet test -c Release
 ```
 
-## Usage
+The Release executable is built at:
 
-1. Add notes with the list controls (note or rest, octave, beats) and set the BPM.
-2. Use **Preview** to listen locally.
-3. Enter the printer IP, user and password, choose the modes to replace, then **Send to printer**.
-4. **Test on printer** plays the first selected mode. **Restore original** reverts to the backup.
+```text
+src\PrinterMelody.App\bin\Release\net8.0-windows\SparkXMelodyStudio.exe
+```
 
-The app refuses to send, test or restore while a print is running (checked via Moonraker).
-The password is never stored.
+## Usage & Shortcuts
+
+1. Click on the piano roll grid to place notes, drag the body to move, drag the right edge to resize, or right-click to delete.
+2. Click piano keys on the left to audition pitches, or select a melody from **PRESET**.
+3. Use `Space` to Play/Pause, `Ctrl+Z` to Undo, `Delete`/`Backspace` to remove the selected note, `Up`/`Down` to transpose (`Shift` for the whole melody), `Ctrl+S`/`Ctrl+O` to save/open `.json`.
+4. Enter the printer IP, user, and password, toggle target modes (`Start print`, `End print`, `Alert`), then click **Install to Printer**.
+5. **Test** plays the first selected mode on the printer. **Restore** reverts to the original backup.
+
+All printer actions (`Install`, `Test`, `Restore`) automatically refuse to run while a print is active (checked via Moonraker). The password is never stored.
 
 ## Notes and limits
 
-- The buzzer plays one note at a time, so only simple monophonic melodies are possible.
-- This modifies a system file on your printer and may affect your warranty. Use at your own risk.
+- The buzzer plays one note at a time, so only monophonic melodies are supported (overlapping edits are automatically trimmed).
+- Modifying `/usr/bin/beep_sound.sh` edits a system file on your printer and may affect your warranty. Use at your own risk.
 - Only tested on the Creality SPARKX i7; other Creality models may use a different script or PWM channel.
 
 ## License
 
 MIT
-
