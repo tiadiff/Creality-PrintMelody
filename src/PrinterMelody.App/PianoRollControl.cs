@@ -1139,7 +1139,25 @@ internal sealed class PianoRollControl : Control
             }
         }
 
-        // 2. Notes
+        // 2. Ghost placement preview under mouse cursor (when hovering empty cell)
+        if (_dragMode == DragMode.None && _hoverMidi >= MinMidi && _hoverBeat >= 0 && !ModifierKeys.HasFlag(Keys.Shift))
+        {
+            bool occupied = _notes.Any(n => n.Midi == _hoverMidi && _hoverBeat >= n.StartBeat && _hoverBeat < n.EndBeat);
+            if (!occupied)
+            {
+                var ghost = NoteRect(new RollNote { Midi = _hoverMidi, StartBeat = _hoverBeat, DurationBeats = _snapBeats });
+                if (ghost.Right >= vp.Left && ghost.Left <= vp.Right && ghost.Bottom >= vp.Top && ghost.Top <= vp.Bottom)
+                {
+                    using var gp = Theme.RoundedRect(ghost, 4);
+                    using var gb = new SolidBrush(Color.FromArgb(42, 16, 185, 129));
+                    using var gpen = new Pen(Color.FromArgb(120, 16, 185, 129), 1f) { DashStyle = DashStyle.Dot };
+                    g.FillPath(gb, gp);
+                    g.DrawPath(gpen, gp);
+                }
+            }
+        }
+
+        // 3. Notes
         foreach (var note in _notes)
         {
             var r = NoteRect(note);

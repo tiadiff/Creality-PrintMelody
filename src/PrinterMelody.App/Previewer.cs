@@ -23,6 +23,10 @@ public sealed class Previewer : IDisposable
     private double _startBeatOffset;
     private int _activeBpm = 120;
     private bool _userStopped;
+    private byte[] _activePcm = Array.Empty<byte>();
+    private byte[] _tonePcm = Array.Empty<byte>();
+    private readonly Stopwatch _toneClock = new();
+    private double _toneDurationSeconds;
 
     public PreviewToneMode ToneMode { get; set; } = PreviewToneMode.Soft;
     public double Volume { get; set; } = 0.72;
@@ -31,6 +35,43 @@ public sealed class Previewer : IDisposable
 
     public double CurrentBeat =>
         IsPlaying ? _startBeatOffset + (_clock.Elapsed.TotalSeconds * _activeBpm / 60.0) : -1;
+
+    /// <summary>Returns normalized [-1..1] waveform samples at the live playback cursor for oscilloscope rendering.</summary>
+    public float[] GetLiveWaveform(int sampleCount = 160)
+    {
+        byte[] buf;
+        int startSample;
+
+        if (IsPlaying && _activePcm.Length >= 4)
+        {
+            buf = _activePcm;
+            double offsetSec = _startBeatOffset * (60.0 / _activeBpm) + _clock.Elapsed.TotalSeconds;
+            startSample = (int)(offsetSec * SampleRate);
+        }
+        else if (_tonePcm.Length >= 4 && _toneClock.IsRunning && _toneClock.Elapsed.TotalSeconds < _toneDurationSeconds)
+        {
+            buf = _tonePcm;
+            startSample = (int)(_toneClock.Elapsed.TotalSeconds * SampleRate);
+        }
+        else
+        {
+            return Array.Empty<float>();
+        }
+
+        int totalSamples = buf.Length / 2;
+        if (startSample >= totalSamples - 2) return Array.Empty<float>();
+
+        var result = new float[sampleCount];
+        int window = Math.Min(512, Math.Max(1, totalSamples - startSample));
+        for (int i = 0; i < sampleCount; i++)
+        {
+            int idx = startSample + (int)((i / (double)sampleCount) * window);
+            if (idx >= totalSamples) break;
+            short s = BitConverter.ToInt16(buf, idx * 2);
+            result[i] = Math.Clamp(s / 8000f, -1f, 1f);
+        }
+        return result;
+    }
 
     public static byte[] Render(Melody melody) => Render(melody, PreviewToneMode.Piezo, 0.72);
 
@@ -106,6 +147,7 @@ public sealed class Previewer : IDisposable
         _userStopped = false;
         _activeBpm = Math.Max(1, melody.Bpm);
         _startBeatOffset = Math.Max(0, startBeat);
+        _activePcm = pcm;
 
         var stream = new RawSourceWaveStream(new MemoryStream(pcm), new WaveFormat(SampleRate, 16, 1));
         if (startBeat > 0)
@@ -158,6 +200,9 @@ public sealed class Previewer : IDisposable
 
             var bytes = new byte[samples.Length * 2];
             Buffer.BlockCopy(samples, 0, bytes, 0, bytes.Length);
+            _tonePcm = bytes;
+            _toneDurationSeconds = seconds;
+            _toneClock.Restart();
             var stream = new RawSourceWaveStream(new MemoryStream(bytes), new WaveFormat(SampleRate, 16, 1));
             _toneOutput = new WaveOutEvent();
             _toneOutput.Init(stream);

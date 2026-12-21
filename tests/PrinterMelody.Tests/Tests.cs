@@ -1,3 +1,4 @@
+using PrinterMelody.App;
 using PrinterMelody.Core;
 using Xunit;
 
@@ -55,4 +56,50 @@ public class ScriptGeneratorTests
     public void Patch_Throws_When_Function_Missing() =>
         Assert.Throws<InvalidOperationException>(() =>
             ScriptGenerator.Patch("#!/bin/sh\n", new Melody(), new[] { 1 }));
+}
+
+public class StudioToolsTests
+{
+    [Fact]
+    public void ParseRtttl_Extracts_Bpm_Notes_Dotted_And_Rests()
+    {
+        var m = MelodyStudioTools.ParseRtttl("Test:d=4,o=5,b=150:8c,8e,p,c6.");
+        Assert.Equal(150, m.Bpm);
+        Assert.Equal(4, m.Notes.Count);
+        Assert.Equal(new Note("C", 5, 0.5), m.Notes[0]);
+        Assert.Equal(new Note("E", 5, 0.5), m.Notes[1]);
+        Assert.True(m.Notes[2].IsRest);
+        Assert.Equal(new Note("C", 6, 1.5), m.Notes[3]);
+    }
+
+    [Fact]
+    public void ImportMidiBytes_Reads_Single_Note_Track()
+    {
+        // Minimal Format-0 SMF: 120 BPM (default), PPQ=480, one quarter note A4 (MIDI 69)
+        byte[] midi =
+        {
+            0x4D, 0x54, 0x68, 0x64, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x01, 0x01, 0xE0,
+            0x4D, 0x54, 0x72, 0x6B, 0x00, 0x00, 0x00, 0x0D,
+            0x00, 0x90, 69, 100,
+            0x83, 0x60, 0x80, 69, 0,
+            0x00, 0xFF, 0x2F, 0x00
+        };
+        var m = MelodyStudioTools.ImportMidiBytes(midi);
+        Assert.Single(m.Notes);
+        Assert.Equal("A", m.Notes[0].Name);
+        Assert.Equal(4, m.Notes[0].Octave);
+        Assert.Equal(1.0, m.Notes[0].Beats);
+    }
+
+    [Fact]
+    public void Generate_Produces_Playable_Notes_For_Every_Mood()
+    {
+        foreach (MelodyMood mood in Enum.GetValues<MelodyMood>())
+        {
+            var m = MelodyStudioTools.Generate(mood, seed: 42);
+            Assert.NotEmpty(m.Notes);
+            Assert.InRange(m.Bpm, 30, 300);
+            Assert.All(m.Notes.Where(n => !n.IsRest), n => Assert.InRange(n.Octave, 4, 7));
+        }
+    }
 }

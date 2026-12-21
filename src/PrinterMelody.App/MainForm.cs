@@ -6,28 +6,40 @@ public sealed class MainForm : Form
 {
     private readonly Previewer _previewer = new();
     private readonly PianoRollControl _pianoRoll = new() { Dock = DockStyle.Fill };
-    private readonly System.Windows.Forms.Timer _playTimer = new() { Interval = 18 };
+    private readonly PresetBrowserControl _browser = new() { Dock = DockStyle.Left };
+    private readonly VisualizerControl _visualizer = new() { Size = new Size(200, 44) };
+    private readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 20 };
     private readonly ToolTip _tips = new() { AutoPopDelay = 8000, InitialDelay = 350, ReshowDelay = 120 };
 
+    // 3-slot Sound Pack (mode1 = Start print, mode2 = End print, mode3 = Alert)
+    private readonly Melody[] _slots =
+    {
+        MelodyPresets.ToMelody(MelodyPresets.All[0]), // Start: Startup Chime
+        MelodyPresets.ToMelody(MelodyPresets.All[1]), // End: Print Complete
+        MelodyPresets.ToMelody(MelodyPresets.All[2]), // Alert: Alert Double
+    };
+    private int _activeSlot;
+    private readonly DarkButton[] _slotTabs;
+
     private readonly NumericUpDown _bpm = Theme.CreateNumeric(30, 300, 150, 56);
-    private readonly ComboBox _snap = Theme.CreateComboBox(62);
-    private readonly ComboBox _scale = Theme.CreateComboBox(86);
-    private readonly ComboBox _scaleRoot = Theme.CreateComboBox(48);
-    private readonly ComboBox _presets = Theme.CreateComboBox(224);
+    private readonly ComboBox _snap = Theme.CreateComboBox(58);
+    private readonly ComboBox _scale = Theme.CreateComboBox(80);
+    private readonly ComboBox _scaleRoot = Theme.CreateComboBox(44);
+    private readonly ComboBox _mood = Theme.CreateComboBox(88);
 
     private readonly DarkButton _btnPlay;
     private readonly DarkButton _btnLoop;
     private readonly DarkButton _btnStep;
+    private readonly DarkButton _btnBrowser;
     private readonly DarkButton _btnUndo;
     private readonly DarkButton _btnRedo;
     private readonly DarkButton _btnToneMode;
     private readonly DarkButton _btnFindIp;
     private readonly DarkSlider _volumeSlider = new();
 
-    private readonly TextBox _host = Theme.CreateTextBox("192.168.78.56", 118);
-    private readonly TextBox _user = Theme.CreateTextBox("root", 58);
-    private readonly TextBox _password = Theme.CreateTextBox("", 108, password: true);
-    private readonly DarkButton[] _modeButtons;
+    private readonly TextBox _host = Theme.CreateTextBox("192.168.78.56", 116);
+    private readonly TextBox _user = Theme.CreateTextBox("root", 56);
+    private readonly TextBox _password = Theme.CreateTextBox("", 102, password: true);
 
     private readonly Label _statusLeft = new() { AutoSize = true, ForeColor = Theme.TextSecondary, Font = Theme.UiSmall };
     private readonly Label _statusHover = new() { AutoSize = true, ForeColor = Theme.Accent, Font = Theme.MonoSmall };
@@ -35,15 +47,13 @@ public sealed class MainForm : Form
 
     private bool _loopEnabled;
     private bool _isBusy;
+    private bool _suppressSlotSave;
     private double _seekBeat;
     private Melody _activePlaybackMelody = new();
 
     private static readonly (string Label, double Beats)[] SnapOptions =
     {
-        ("1/4", 0.25),
-        ("1/2", 0.5),
-        ("1", 1.0),
-        ("2", 2.0),
+        ("1/4", 0.25), ("1/2", 0.5), ("1", 1.0), ("2", 2.0),
     };
 
     private static readonly (string Label, ScaleType Type)[] ScaleOptions =
@@ -55,14 +65,21 @@ public sealed class MainForm : Form
         ("Pent Min", ScaleType.PentatonicMinor),
     };
 
-    // Computer keyboard piano map (when not typing in a TextBox)
+    private static readonly (string Label, MelodyMood Mood)[] MoodOptions =
+    {
+        ("Triumph", MelodyMood.Triumph),
+        ("Retro 8b", MelodyMood.Retro8Bit),
+        ("Sci-Fi", MelodyMood.SciFi),
+        ("Alert", MelodyMood.Alert),
+        ("Calm", MelodyMood.Calm),
+        ("Playful", MelodyMood.Playful),
+    };
+
     private static readonly Dictionary<Keys, int> KeyboardMidiMap = new()
     {
-        // C4 – B4
         [Keys.Z] = 60, [Keys.S] = 61, [Keys.X] = 62, [Keys.D] = 63, [Keys.C] = 64,
         [Keys.V] = 65, [Keys.G] = 66, [Keys.B] = 67, [Keys.H] = 68, [Keys.N] = 69,
         [Keys.J] = 70, [Keys.M] = 71,
-        // C5 – C6
         [Keys.Q] = 72, [Keys.D2] = 73, [Keys.W] = 74, [Keys.D3] = 75, [Keys.E] = 76,
         [Keys.R] = 77, [Keys.D5] = 78, [Keys.T] = 79, [Keys.D6] = 80, [Keys.Y] = 81,
         [Keys.D7] = 82, [Keys.U] = 83, [Keys.I] = 84,
@@ -78,115 +95,104 @@ public sealed class MainForm : Form
         }
         catch { }
 
-        Width = 1220;
-        Height = 720;
-        MinimumSize = new Size(1020, 560);
+        Width = 1320;
+        Height = 760;
+        MinimumSize = new Size(1080, 580);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Theme.BgWindow;
         ForeColor = Theme.TextPrimary;
         Font = Theme.UiFont;
         KeyPreview = true;
+        AllowDrop = true;
 
-        _btnPlay = Theme.CreateButton("Play", (_, _) => TogglePlay(), width: 64, height: 28, "Play / Pause (Space)", _tips, primary: true);
-        _btnLoop = Theme.CreateButton("Loop", (_, _) => ToggleLoop(), width: 52, height: 28, "Loop playback continuously", _tips);
+        _slotTabs = new[]
+        {
+            MakeSlotTab("START", 0, "Mode 1: Start Print melody"),
+            MakeSlotTab("END", 1, "Mode 2: End Print melody"),
+            MakeSlotTab("ALERT", 2, "Mode 3: Alert melody"),
+        };
+
+        _btnPlay = Theme.CreateButton("Play", (_, _) => TogglePlay(), width: 58, height: 28, "Play / Stop (Space)", _tips, primary: true);
+        _btnLoop = Theme.CreateButton("Loop", (_, _) => ToggleLoop(), width: 48, height: 28, "Loop playback", _tips);
         _btnLoop.IsToggle = true;
 
-        _btnStep = Theme.CreateButton("STEP", (_, _) => ToggleStepRecord(), width: 52, height: 28, "Step-record notes using piano keys or PC keyboard (Z-M, Q-I)", _tips);
+        _btnBrowser = Theme.CreateButton("Library", (_, _) => ToggleBrowser(), width: 60, height: 26, "Show / hide preset library sidebar", _tips);
+        _btnBrowser.IsToggle = true;
+        _btnBrowser.Toggled = true;
+
+        _btnStep = Theme.CreateButton("STEP", (_, _) => ToggleStepRecord(), width: 50, height: 26, "Step-record using piano keys or PC keyboard (Z-M, Q-I)", _tips);
         _btnStep.IsToggle = true;
 
-        _btnUndo = Theme.CreateButton("Undo", (_, _) => _pianoRoll.Undo(), width: 50, height: 26, "Undo (Ctrl+Z)", _tips);
-        _btnRedo = Theme.CreateButton("Redo", (_, _) => _pianoRoll.Redo(), width: 50, height: 26, "Redo (Ctrl+Y)", _tips);
+        _btnUndo = Theme.CreateButton("Undo", (_, _) => _pianoRoll.Undo(), width: 48, height: 26, "Undo (Ctrl+Z)", _tips);
+        _btnRedo = Theme.CreateButton("Redo", (_, _) => _pianoRoll.Redo(), width: 48, height: 26, "Redo (Ctrl+Y)", _tips);
 
-        _btnToneMode = Theme.CreateButton("Soft", (_, _) => ToggleToneMode(), width: 52, height: 26, "Toggle preview timbre: Soft (filtered) vs Piezo (raw buzzer)", _tips);
+        _btnToneMode = Theme.CreateButton("Soft", (_, _) => ToggleToneMode(), width: 48, height: 26, "Preview tone: Soft (filtered) vs Piezo (raw buzzer)", _tips);
         _btnToneMode.IsToggle = true;
-        _btnToneMode.Toggled = false;
 
-        _btnFindIp = Theme.CreateButton("Find", async (_, _) => await FindPrinterAsync(), width: 48, height: 26, "Auto-discover Moonraker printer IP (read-only)", _tips);
+        _btnFindIp = Theme.CreateButton("Find", async (_, _) => await FindPrinterAsync(), width: 46, height: 26, "Auto-discover Moonraker IP (:7125, read-only)", _tips);
 
         _volumeSlider.Value = _previewer.Volume;
         _volumeSlider.ValueChanged += v => _previewer.Volume = v;
         _tips.SetToolTip(_volumeSlider, "Preview volume");
 
-        _modeButtons = new[]
-        {
-            CreateModeToggle("Start print", true),
-            CreateModeToggle("End print", true),
-            CreateModeToggle("Alert", false),
-        };
-
         foreach (var opt in SnapOptions) _snap.Items.Add(opt.Label);
         _snap.SelectedIndex = 1;
-        _snap.SelectedIndexChanged += (_, _) =>
-        {
-            if (_snap.SelectedIndex >= 0)
-                _pianoRoll.SnapBeats = SnapOptions[_snap.SelectedIndex].Beats;
-        };
+        _snap.SelectedIndexChanged += (_, _) => { if (_snap.SelectedIndex >= 0) _pianoRoll.SnapBeats = SnapOptions[_snap.SelectedIndex].Beats; };
 
         foreach (var s in ScaleOptions) _scale.Items.Add(s.Label);
         _scale.SelectedIndex = 0;
-        _scale.SelectedIndexChanged += (_, _) =>
-        {
-            if (_scale.SelectedIndex >= 0)
-                _pianoRoll.ScaleType = ScaleOptions[_scale.SelectedIndex].Type;
-        };
+        _scale.SelectedIndexChanged += (_, _) => { if (_scale.SelectedIndex >= 0) _pianoRoll.ScaleType = ScaleOptions[_scale.SelectedIndex].Type; };
 
         foreach (var note in Melody.NoteNames) _scaleRoot.Items.Add(note);
         _scaleRoot.SelectedIndex = 0;
-        _scaleRoot.SelectedIndexChanged += (_, _) =>
-        {
-            if (_scaleRoot.SelectedIndex >= 0)
-                _pianoRoll.ScaleRoot = _scaleRoot.SelectedIndex;
-        };
+        _scaleRoot.SelectedIndexChanged += (_, _) => { if (_scaleRoot.SelectedIndex >= 0) _pianoRoll.ScaleRoot = _scaleRoot.SelectedIndex; };
 
-        _presets.Items.Add("Presets (22)...");
-        foreach (var p in MelodyPresets.All) _presets.Items.Add(p.Name);
-        _presets.SelectedIndex = 0;
-        _presets.SelectedIndexChanged += (_, _) =>
-        {
-            int idx = _presets.SelectedIndex - 1;
-            if (idx >= 0 && idx < MelodyPresets.All.Length)
-            {
-                LoadPreset(MelodyPresets.All[idx], autoPlay: false);
-                _presets.SelectedIndex = 0;
-            }
-        };
+        foreach (var m in MoodOptions) _mood.Items.Add(m.Label);
+        _mood.SelectedIndex = 0;
 
         _bpm.ValueChanged += (_, _) =>
         {
             _pianoRoll.Bpm = (int)_bpm.Value;
+            SaveActiveSlotFromRoll();
             UpdateMetrics();
         };
 
         _pianoRoll.NotesChanged += () =>
         {
+            SaveActiveSlotFromRoll();
             _btnUndo.Enabled = _pianoRoll.CanUndo;
             _btnRedo.Enabled = _pianoRoll.CanRedo;
             UpdateMetrics();
         };
-        _pianoRoll.NoteAudition += (name, octave) => _previewer.PlayTone(name, octave, 0.14);
+        _pianoRoll.NoteAudition += (name, octave) => _previewer.PlayTone(name, octave, 0.16);
         _pianoRoll.HoverInfoChanged += info => _statusHover.Text = info;
         _pianoRoll.PlayheadSeek += beat =>
         {
             _seekBeat = beat;
-            if (_previewer.IsPlaying)
-                StartPlayback(beat);
-            else
-                _pianoRoll.PlayheadBeat = beat;
+            if (_previewer.IsPlaying) StartPlayback(beat);
+            else _pianoRoll.PlayheadBeat = beat;
         };
 
-        _playTimer.Tick += (_, _) => OnPlayTimerTick();
+        _browser.PresetChosen += (preset, autoPlay) => LoadPresetIntoActiveSlot(preset, autoPlay);
+
+        DragEnter += OnFileDragEnter;
+        DragDrop += OnFileDrop;
+        _uiTimer.Tick += (_, _) => OnUiTimerTick();
 
         var editorHost = new Panel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(10, 8, 10, 8),
+            Padding = new Padding(8, 8, 10, 8),
             BackColor = Theme.BgWindow,
         };
         editorHost.Controls.Add(_pianoRoll);
 
-        // Dock order: Fill first, then Bottom, then Top (innermost first)
-        Controls.Add(editorHost);
-        Controls.Add(BuildDeployBar());
+        var centerSplit = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgWindow };
+        centerSplit.Controls.Add(editorHost);
+        centerSplit.Controls.Add(_browser);
+
+        Controls.Add(centerSplit);
+        Controls.Add(BuildBottomDeck());
         Controls.Add(BuildStatusBar());
         Controls.Add(BuildEditStrip());
         Controls.Add(BuildTransportBar());
@@ -194,26 +200,26 @@ public sealed class MainForm : Form
         Load += (_, _) =>
         {
             Theme.ApplyDarkTitleBar(this);
-            LoadPreset(MelodyPresets.All[0], autoPlay: false);
-            _pianoRoll.Bpm = (int)_bpm.Value;
-            SetStatus("Ready · Click grid to draw · Shift+drag to multi-select · Z-M / Q-I play notes live.");
+            SwitchSlot(0, savePrevious: false);
+            _uiTimer.Start();
+            SetStatus("Studio ready · Drag & drop .mid / .json files, pick from Library, or hit Gen!");
         };
 
         FormClosed += (_, _) =>
         {
-            _playTimer.Stop();
+            _uiTimer.Stop();
             _previewer.Dispose();
             _tips.Dispose();
         };
     }
 
-    private static DarkButton CreateModeToggle(string label, bool initial)
+    private DarkButton MakeSlotTab(string label, int index, string tooltip)
     {
-        var btn = Theme.CreateButton(label, (_, _) => { }, width: 84, height: 26);
-        btn.IsToggle = true;
-        btn.Toggled = initial;
-        btn.Click += (_, _) => btn.Toggled = !btn.Toggled;
-        return btn;
+        var b = Theme.CreateButton(label, (_, _) => SwitchSlot(index, savePrevious: true), width: 60, height: 28, tooltip, _tips);
+        b.IsToggle = true;
+        b.Toggled = index == 0;
+        b.Font = Theme.UiSmallBold;
+        return b;
     }
 
     private Control BuildTransportBar()
@@ -240,47 +246,42 @@ public sealed class MainForm : Form
             Padding = new Padding(0, 11, 0, 0),
         };
 
-        // Brand mark
-        var brand = new Panel { Width = 136, Height = 28, Margin = new Padding(0, 0, 12, 0) };
-        brand.Controls.Add(new Label
-        {
-            Text = "SPARKX MELODY",
-            Font = Theme.UiFontBold,
-            ForeColor = Theme.TextPrimary,
-            AutoSize = true,
-            Location = new Point(0, 0),
-        });
-        brand.Controls.Add(new Label
-        {
-            Text = "PIANO ROLL STUDIO",
-            Font = new Font("Segoe UI", 6.5f, FontStyle.Bold),
-            ForeColor = Theme.Accent,
-            AutoSize = true,
-            Location = new Point(1, 15),
-        });
+        var brand = new Panel { Width = 128, Height = 28, Margin = new Padding(0, 0, 10, 0) };
+        brand.Controls.Add(new Label { Text = "SPARKX MELODY", Font = Theme.UiFontBold, ForeColor = Theme.TextPrimary, AutoSize = true, Location = new Point(0, 0) });
+        brand.Controls.Add(new Label { Text = "STUDIO DAW", Font = new Font("Segoe UI", 6.5f, FontStyle.Bold), ForeColor = Theme.Accent, AutoSize = true, Location = new Point(1, 15) });
         left.Controls.Add(brand);
 
-        left.Controls.Add(_btnPlay);
-        left.Controls.Add(Theme.CreateButton("Stop", (_, _) => StopPlayback(), width: 52, height: 28, "Stop and rewind", _tips));
-        left.Controls.Add(_btnLoop);
-
+        // 3-slot Sound-Pack tabs
+        foreach (var tab in _slotTabs) left.Controls.Add(tab);
         left.Controls.Add(Separator(22));
+
+        left.Controls.Add(_btnPlay);
+        left.Controls.Add(Theme.CreateButton("Stop", (_, _) => StopPlayback(), width: 48, height: 28, "Stop & rewind", _tips));
+        left.Controls.Add(_btnLoop);
+        left.Controls.Add(Separator(22));
+
         left.Controls.Add(WrapInline("BPM", _bpm));
-        left.Controls.Add(WrapInline("PRESET", _presets));
+        left.Controls.Add(Separator(22));
+
+        // Magic generator + importers
+        left.Controls.Add(_mood);
+        left.Controls.Add(Theme.CreateButton("Gen", (_, _) => GenerateMelody(), width: 46, height: 28, "Generate a fresh musical phrase for the selected mood", _tips));
+        left.Controls.Add(Theme.CreateButton("RTTTL", (_, _) => OpenRtttlDialog(), width: 54, height: 28, "Import Nokia RTTTL ringtone text", _tips));
+        left.Controls.Add(Theme.CreateButton("MIDI", (_, _) => OpenMidiFile(), width: 48, height: 28, "Import Standard MIDI File (.mid) lead melody", _tips));
 
         var right = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
-            Width = 248,
+            Width = 228,
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false,
             BackColor = Color.Transparent,
             Padding = new Padding(0, 12, 0, 0),
         };
-        right.Controls.Add(Theme.CreateButton("SH", (_, _) => ExportShell(), width: 44, height: 26, "Export PWM shell sequence (.sh)", _tips));
-        right.Controls.Add(Theme.CreateButton("WAV", (_, _) => ExportWav(), width: 48, height: 26, "Export audio preview (.wav)", _tips));
-        right.Controls.Add(Theme.CreateButton("Save", (_, _) => SaveJson(), width: 52, height: 26, "Save melody JSON (Ctrl+S)", _tips));
-        right.Controls.Add(Theme.CreateButton("Open", (_, _) => OpenJson(), width: 52, height: 26, "Open melody JSON (Ctrl+O)", _tips));
+        right.Controls.Add(Theme.CreateButton("SH", (_, _) => ExportShell(), width: 42, height: 26, "Export PWM shell sequence (.sh)", _tips));
+        right.Controls.Add(Theme.CreateButton("WAV", (_, _) => ExportWav(), width: 46, height: 26, "Export audio preview (.wav)", _tips));
+        right.Controls.Add(Theme.CreateButton("Save", (_, _) => SaveJson(), width: 50, height: 26, "Save active slot JSON (Ctrl+S)", _tips));
+        right.Controls.Add(Theme.CreateButton("Open", (_, _) => OpenJson(), width: 50, height: 26, "Open melody JSON or .mid (Ctrl+O)", _tips));
 
         bar.Controls.Add(left);
         bar.Controls.Add(right);
@@ -311,31 +312,33 @@ public sealed class MainForm : Form
             Padding = new Padding(0, 6, 0, 0),
         };
 
+        left.Controls.Add(_btnBrowser);
+        left.Controls.Add(Separator(20));
         left.Controls.Add(WrapInline("SNAP", _snap));
         left.Controls.Add(WrapInline("SCALE", _scale));
         left.Controls.Add(_scaleRoot);
         left.Controls.Add(Separator(20));
 
         left.Controls.Add(_btnStep);
-        left.Controls.Add(Theme.CreateButton("Rest", (_, _) => _pianoRoll.InsertStepRest(), width: 46, height: 26, "Advance step cursor by a rest", _tips));
+        left.Controls.Add(Theme.CreateButton("Rest", (_, _) => _pianoRoll.InsertStepRest(), width: 44, height: 26, "Insert rest step (when STEP is on)", _tips));
         left.Controls.Add(Separator(20));
 
         left.Controls.Add(_btnUndo);
         left.Controls.Add(_btnRedo);
-        left.Controls.Add(Theme.CreateButton("Oct-", (_, _) => _pianoRoll.Transpose(-12, selectedOnly: false), width: 46, height: 26, "Shift whole melody down 1 octave", _tips));
-        left.Controls.Add(Theme.CreateButton("Oct+", (_, _) => _pianoRoll.Transpose(12, selectedOnly: false), width: 46, height: 26, "Shift whole melody up 1 octave", _tips));
-        left.Controls.Add(Theme.CreateButton("-1st", (_, _) => _pianoRoll.Transpose(-1, selectedOnly: false), width: 44, height: 26, "Transpose down 1 semitone", _tips));
-        left.Controls.Add(Theme.CreateButton("+1st", (_, _) => _pianoRoll.Transpose(1, selectedOnly: false), width: 44, height: 26, "Transpose up 1 semitone", _tips));
-        left.Controls.Add(Theme.CreateButton("÷2", (_, _) => _pianoRoll.StretchMelody(0.5), width: 38, height: 26, "Halve note lengths (2x faster)", _tips));
-        left.Controls.Add(Theme.CreateButton("×2", (_, _) => _pianoRoll.StretchMelody(2.0), width: 38, height: 26, "Double note lengths (2x slower)", _tips));
-        left.Controls.Add(Theme.CreateButton("Rev", (_, _) => _pianoRoll.ReverseMelody(), width: 42, height: 26, "Reverse melody order", _tips));
-        left.Controls.Add(Theme.CreateButton("Fit", (_, _) => _pianoRoll.FitToMelody(), width: 38, height: 26, "Zoom & frame full melody", _tips));
-        left.Controls.Add(Theme.CreateButton("Clear", (_, _) => _pianoRoll.ClearAll(), width: 48, height: 26, "Clear all notes (undoable)", _tips));
+        left.Controls.Add(Theme.CreateButton("Oct-", (_, _) => _pianoRoll.Transpose(-12, selectedOnly: false), width: 44, height: 26, "Down 1 octave", _tips));
+        left.Controls.Add(Theme.CreateButton("Oct+", (_, _) => _pianoRoll.Transpose(12, selectedOnly: false), width: 44, height: 26, "Up 1 octave", _tips));
+        left.Controls.Add(Theme.CreateButton("-1", (_, _) => _pianoRoll.Transpose(-1, selectedOnly: false), width: 32, height: 26, "Down 1 semitone", _tips));
+        left.Controls.Add(Theme.CreateButton("+1", (_, _) => _pianoRoll.Transpose(1, selectedOnly: false), width: 32, height: 26, "Up 1 semitone", _tips));
+        left.Controls.Add(Theme.CreateButton("÷2", (_, _) => _pianoRoll.StretchMelody(0.5), width: 34, height: 26, "2x faster", _tips));
+        left.Controls.Add(Theme.CreateButton("×2", (_, _) => _pianoRoll.StretchMelody(2.0), width: 34, height: 26, "2x slower", _tips));
+        left.Controls.Add(Theme.CreateButton("Rev", (_, _) => _pianoRoll.ReverseMelody(), width: 40, height: 26, "Reverse notes", _tips));
+        left.Controls.Add(Theme.CreateButton("Fit", (_, _) => _pianoRoll.FitToMelody(), width: 36, height: 26, "Zoom to fit melody", _tips));
+        left.Controls.Add(Theme.CreateButton("Clear", (_, _) => _pianoRoll.ClearAll(), width: 46, height: 26, "Clear active slot", _tips));
 
         var right = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
-            Width = 178,
+            Width = 172,
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false,
             BackColor = Color.Transparent,
@@ -343,27 +346,26 @@ public sealed class MainForm : Form
         };
         right.Controls.Add(_volumeSlider);
         right.Controls.Add(_btnToneMode);
-        var volLbl = new Label
+        right.Controls.Add(new Label
         {
             Text = "TONE",
             ForeColor = Theme.TextHint,
             Font = Theme.UiSmallBold,
             AutoSize = true,
             Margin = new Padding(0, 7, 4, 0),
-        };
-        right.Controls.Add(volLbl);
+        });
 
         bar.Controls.Add(left);
         bar.Controls.Add(right);
         return bar;
     }
 
-    private Control BuildDeployBar()
+    private Control BuildBottomDeck()
     {
         var bar = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 66,
+            Height = 70,
             BackColor = Theme.BgSurface,
             Padding = new Padding(12, 0, 12, 0),
         };
@@ -373,15 +375,20 @@ public sealed class MainForm : Form
             e.Graphics.DrawLine(pen, 0, 0, bar.Width, 0);
         };
 
+        // Live Oscilloscope on left
+        var scopeHost = new Panel { Dock = DockStyle.Left, Width = 216, Padding = new Padding(0, 13, 14, 13), BackColor = Color.Transparent };
+        _visualizer.Dock = DockStyle.Fill;
+        scopeHost.Controls.Add(_visualizer);
+
+        // Connection fields in center
         var left = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 12, 0, 0),
+            Padding = new Padding(0, 13, 0, 0),
         };
-
         var ipRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0) };
         ipRow.Controls.Add(_host);
         ipRow.Controls.Add(_btnFindIp);
@@ -389,27 +396,24 @@ public sealed class MainForm : Form
         left.Controls.Add(WrapTop("USER", _user));
         left.Controls.Add(WrapTop("PASSWORD", _password));
 
-        left.Controls.Add(Separator(34));
-
-        var modesWrap = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0) };
-        foreach (var m in _modeButtons) modesWrap.Controls.Add(m);
-        left.Controls.Add(WrapTop("APPLY TO", modesWrap));
-
+        // Deploy buttons on right
         var right = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
-            Width = 286,
+            Width = 376,
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false,
             BackColor = Color.Transparent,
-            Padding = new Padding(0, 18, 0, 0),
+            Padding = new Padding(0, 19, 0, 0),
         };
-        right.Controls.Add(Theme.CreateButton("Install to Printer", async (_, _) => await SendAsync(), width: 132, height: 32, "Safely back up and install selected mode(s) over SSH", _tips, primary: true));
+        right.Controls.Add(Theme.CreateButton("Install Pack (3)", async (_, _) => await SendPackAsync(), width: 120, height: 32, "Install Start + End + Alert melodies together over SSH", _tips, primary: true));
+        right.Controls.Add(Theme.CreateButton("Install Slot", async (_, _) => await SendActiveSlotAsync(), width: 92, height: 32, "Install only the active slot tab", _tips));
         right.Controls.Add(Theme.CreateButton("Restore", async (_, _) => await RestoreAsync(), width: 68, height: 32, "Restore original buzzer script from backup", _tips));
-        right.Controls.Add(Theme.CreateButton("Test", async (_, _) => await TestAsync(), width: 58, height: 32, "Play first selected mode on the printer buzzer", _tips));
+        right.Controls.Add(Theme.CreateButton("Test", async (_, _) => await TestAsync(), width: 56, height: 32, "Play active slot on printer buzzer", _tips));
 
         bar.Controls.Add(left);
         bar.Controls.Add(right);
+        bar.Controls.Add(scopeHost);
         return bar;
     }
 
@@ -423,21 +427,17 @@ public sealed class MainForm : Form
             BackColor = Theme.BgWindow,
             Padding = new Padding(12, 3, 12, 3),
         };
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26));
 
-        _statusLeft.Dock = DockStyle.Fill;
-        _statusLeft.TextAlign = ContentAlignment.MiddleLeft;
-        _statusHover.Dock = DockStyle.Fill;
-        _statusHover.TextAlign = ContentAlignment.MiddleCenter;
-        _statusRight.Dock = DockStyle.Fill;
-        _statusRight.TextAlign = ContentAlignment.MiddleRight;
+        _statusLeft.Dock = DockStyle.Fill; _statusLeft.TextAlign = ContentAlignment.MiddleLeft;
+        _statusHover.Dock = DockStyle.Fill; _statusHover.TextAlign = ContentAlignment.MiddleCenter;
+        _statusRight.Dock = DockStyle.Fill; _statusRight.TextAlign = ContentAlignment.MiddleRight;
 
         bar.Controls.Add(_statusLeft, 0, 0);
         bar.Controls.Add(_statusHover, 1, 0);
         bar.Controls.Add(_statusRight, 2, 0);
-
         bar.Paint += (_, e) =>
         {
             using var pen = new Pen(Theme.Border, 1f);
@@ -448,22 +448,8 @@ public sealed class MainForm : Form
 
     private static Control WrapInline(string label, Control control)
     {
-        var inline = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Margin = new Padding(0, 0, 6, 0),
-            BackColor = Color.Transparent,
-        };
-        inline.Controls.Add(new Label
-        {
-            Text = label,
-            ForeColor = Theme.TextMuted,
-            Font = Theme.UiSmallBold,
-            AutoSize = true,
-            Margin = new Padding(0, 7, 5, 0),
-        });
+        var inline = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 5, 0), BackColor = Color.Transparent };
+        inline.Controls.Add(new Label { Text = label, ForeColor = Theme.TextMuted, Font = Theme.UiSmallBold, AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
         control.Margin = new Padding(0, 1, 2, 0);
         inline.Controls.Add(control);
         return inline;
@@ -471,28 +457,81 @@ public sealed class MainForm : Form
 
     private static Control WrapTop(string label, Control control)
     {
-        var stack = new FlowLayoutPanel
-        {
-            AutoSize = true,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            Margin = new Padding(0, 0, 8, 0),
-            BackColor = Color.Transparent,
-        };
+        var stack = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 0, 8, 0), BackColor = Color.Transparent };
         stack.Controls.Add(Theme.CreateFieldLabel(label));
         control.Margin = new Padding(0, 1, 0, 0);
         stack.Controls.Add(control);
         return stack;
     }
 
-    private static Control Separator(int height = 22) => new Panel
-    {
-        Width = 1,
-        Height = height,
-        BackColor = Theme.Border,
-        Margin = new Padding(6, 4, 10, 0),
-    };
+    private static Control Separator(int height = 22) => new Panel { Width = 1, Height = height, BackColor = Theme.Border, Margin = new Padding(5, 4, 9, 0) };
 
+    // --- Slot Management ---
+    private void SaveActiveSlotFromRoll()
+    {
+        if (_suppressSlotSave) return;
+        _slots[_activeSlot] = _pianoRoll.ExportToMelody((int)_bpm.Value);
+    }
+
+    private void SwitchSlot(int index, bool savePrevious)
+    {
+        if (index < 0 || index >= _slots.Length) return;
+        StopPlayback();
+        if (savePrevious) SaveActiveSlotFromRoll();
+
+        _activeSlot = index;
+        for (int i = 0; i < _slotTabs.Length; i++)
+            _slotTabs[i].Toggled = i == index;
+
+        _suppressSlotSave = true;
+        var m = _slots[index];
+        _bpm.Value = Math.Clamp(m.Bpm, (int)_bpm.Minimum, (int)_bpm.Maximum);
+        _pianoRoll.LoadFromMelody(m);
+        _suppressSlotSave = false;
+
+        UpdateMetrics();
+        string slotName = index == 0 ? "START (Mode 1)" : (index == 1 ? "END (Mode 2)" : "ALERT (Mode 3)");
+        SetStatus($"Editing slot: {slotName}");
+    }
+
+    // --- Drag & Drop (.mid / .json) ---
+    private void OnFileDragEnter(object? sender, DragEventArgs e)
+    {
+        if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
+            e.Effect = DragDropEffects.Copy;
+    }
+
+    private void OnFileDrop(object? sender, DragEventArgs e)
+    {
+        if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+            ImportFileByPath(files[0]);
+    }
+
+    private void ImportFileByPath(string path)
+    {
+        try
+        {
+            StopPlayback();
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            Melody loaded = ext is ".mid" or ".midi"
+                ? MelodyStudioTools.ImportMidiFile(path)
+                : Melody.FromJson(File.ReadAllText(path));
+
+            _suppressSlotSave = true;
+            _bpm.Value = Math.Clamp(loaded.Bpm, (int)_bpm.Minimum, (int)_bpm.Maximum);
+            _pianoRoll.LoadFromMelody(loaded);
+            _suppressSlotSave = false;
+            SaveActiveSlotFromRoll();
+            UpdateMetrics();
+            SetStatus($"Imported {Path.GetFileName(path)} ({loaded.Notes.Count(n => !n.IsRest)} notes, {loaded.Bpm} BPM)");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Import error: " + ex.Message);
+        }
+    }
+
+    // --- Keyboard Shortcuts ---
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (ActiveControl is TextBox or NumericUpDown)
@@ -501,45 +540,13 @@ public sealed class MainForm : Form
             return;
         }
 
-        if (e.KeyCode == Keys.Space)
-        {
-            TogglePlay();
-            e.Handled = true;
-            e.SuppressKeyPress = true;
-            return;
-        }
-        if (e.Control && e.Shift && e.KeyCode == Keys.Z)
-        {
-            _pianoRoll.Redo();
-            e.Handled = true;
-            return;
-        }
-        if (e.Control && e.KeyCode == Keys.Z)
-        {
-            _pianoRoll.Undo();
-            e.Handled = true;
-            return;
-        }
-        if (e.Control && e.KeyCode == Keys.Y)
-        {
-            _pianoRoll.Redo();
-            e.Handled = true;
-            return;
-        }
-        if (e.Control && e.KeyCode == Keys.S)
-        {
-            SaveJson();
-            e.Handled = true;
-            return;
-        }
-        if (e.Control && e.KeyCode == Keys.O)
-        {
-            OpenJson();
-            e.Handled = true;
-            return;
-        }
+        if (e.KeyCode == Keys.Space) { TogglePlay(); e.Handled = true; e.SuppressKeyPress = true; return; }
+        if (e.Control && e.Shift && e.KeyCode == Keys.Z) { _pianoRoll.Redo(); e.Handled = true; return; }
+        if (e.Control && e.KeyCode == Keys.Z) { _pianoRoll.Undo(); e.Handled = true; return; }
+        if (e.Control && e.KeyCode == Keys.Y) { _pianoRoll.Redo(); e.Handled = true; return; }
+        if (e.Control && e.KeyCode == Keys.S) { SaveJson(); e.Handled = true; return; }
+        if (e.Control && e.KeyCode == Keys.O) { OpenJson(); e.Handled = true; return; }
 
-        // Live computer-keyboard piano (no Ctrl/Alt modifiers)
         if (!e.Control && !e.Alt && KeyboardMidiMap.TryGetValue(e.KeyCode, out int midi))
         {
             _pianoRoll.InsertStepNote(midi);
@@ -553,29 +560,111 @@ public sealed class MainForm : Form
 
     private Melody CurrentMelody() => _pianoRoll.ExportToMelody((int)_bpm.Value);
 
-    private void LoadPreset(MelodyPresets.Preset preset, bool autoPlay)
+    private void LoadPresetIntoActiveSlot(MelodyPresets.Preset preset, bool autoPlay)
     {
         StopPlayback();
+        _suppressSlotSave = true;
         _bpm.Value = Math.Clamp(preset.Bpm, (int)_bpm.Minimum, (int)_bpm.Maximum);
         _pianoRoll.LoadFromMelody(MelodyPresets.ToMelody(preset));
-        SetStatus($"Loaded preset: {preset.Name}");
+        _suppressSlotSave = false;
+        SaveActiveSlotFromRoll();
+        UpdateMetrics();
+        SetStatus($"Loaded: {preset.Name}");
         if (autoPlay) StartPlayback(0);
     }
 
-    private void ToggleLoop()
+    private void GenerateMelody()
     {
-        _loopEnabled = !_loopEnabled;
-        _btnLoop.Toggled = _loopEnabled;
+        StopPlayback();
+        var mood = _mood.SelectedIndex >= 0 ? MoodOptions[_mood.SelectedIndex].Mood : MelodyMood.Triumph;
+        var generated = MelodyStudioTools.Generate(mood);
+
+        _suppressSlotSave = true;
+        _bpm.Value = Math.Clamp(generated.Bpm, (int)_bpm.Minimum, (int)_bpm.Maximum);
+        _pianoRoll.LoadFromMelody(generated);
+        _suppressSlotSave = false;
+        SaveActiveSlotFromRoll();
+        UpdateMetrics();
+        SetStatus($"Generated {mood} melody · Playing preview...");
+        StartPlayback(0);
     }
+
+    private void OpenRtttlDialog()
+    {
+        using var dlg = new Form
+        {
+            Text = "Import RTTTL Ringtone",
+            Width = 520,
+            Height = 200,
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            BackColor = Theme.BgSurface,
+            ForeColor = Theme.TextPrimary,
+        };
+        Theme.ApplyDarkTitleBar(dlg);
+
+        var lbl = new Label { Text = "Paste RTTTL string (e.g. Name:d=4,o=5,b=120:c,e,g,c6):", Location = new Point(14, 14), AutoSize = true, ForeColor = Theme.TextSecondary };
+        var tb = new TextBox
+        {
+            Location = new Point(14, 38),
+            Width = 474,
+            Height = 64,
+            Multiline = true,
+            BackColor = Theme.BgControl,
+            ForeColor = Theme.TextPrimary,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = Theme.MonoSmall,
+            Text = "Demo:d=4,o=5,b=150:8c,8e,8g,8b,c6.",
+        };
+        var ok = Theme.CreateButton("Import", (_, _) => dlg.DialogResult = DialogResult.OK, width: 84, height: 30, primary: true);
+        ok.Location = new Point(404, 114);
+        var cancel = Theme.CreateButton("Cancel", (_, _) => dlg.DialogResult = DialogResult.Cancel, width: 76, height: 30);
+        cancel.Location = new Point(320, 114);
+
+        dlg.Controls.AddRange(new Control[] { lbl, tb, cancel, ok });
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+        try
+        {
+            var m = MelodyStudioTools.ParseRtttl(tb.Text);
+            StopPlayback();
+            _suppressSlotSave = true;
+            _bpm.Value = Math.Clamp(m.Bpm, (int)_bpm.Minimum, (int)_bpm.Maximum);
+            _pianoRoll.LoadFromMelody(m);
+            _suppressSlotSave = false;
+            SaveActiveSlotFromRoll();
+            UpdateMetrics();
+            SetStatus($"Imported RTTTL ({m.Notes.Count(n => !n.IsRest)} notes, {m.Bpm} BPM)");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("RTTTL error: " + ex.Message);
+        }
+    }
+
+    private void OpenMidiFile()
+    {
+        using var dlg = new OpenFileDialog { Filter = "MIDI Files (*.mid;*.midi)|*.mid;*.midi" };
+        if (dlg.ShowDialog() == DialogResult.OK)
+            ImportFileByPath(dlg.FileName);
+    }
+
+    private void ToggleBrowser()
+    {
+        _browser.Visible = !_browser.Visible;
+        _btnBrowser.Toggled = _browser.Visible;
+    }
+
+    private void ToggleLoop() { _loopEnabled = !_loopEnabled; _btnLoop.Toggled = _loopEnabled; }
 
     private void ToggleStepRecord()
     {
         bool next = !_pianoRoll.StepRecordEnabled;
         _pianoRoll.StepRecordEnabled = next;
         _btnStep.Toggled = next;
-        SetStatus(next
-            ? "STEP REC ON · Click piano keys or press Z-M / Q-I to record notes."
-            : "STEP REC OFF");
+        SetStatus(next ? "STEP REC ON · Click keys or press Z-M / Q-I to record." : "STEP REC OFF");
     }
 
     private void ToggleToneMode()
@@ -598,21 +687,14 @@ public sealed class MainForm : Form
 
     private void TogglePlay()
     {
-        if (_previewer.IsPlaying)
-            StopPlayback();
-        else
-            StartPlayback(_seekBeat);
+        if (_previewer.IsPlaying) StopPlayback();
+        else StartPlayback(_seekBeat);
     }
 
     private void StartPlayback(double startBeat = 0)
     {
         var melody = CurrentMelody();
-        if (melody.Notes.Count == 0)
-        {
-            SetStatus("Add notes on the piano roll first.");
-            return;
-        }
-
+        if (melody.Notes.Count == 0) { SetStatus("Add notes on the piano roll first."); return; }
         double totalBeats = melody.Notes.Sum(n => n.Beats);
         if (startBeat >= totalBeats) startBeat = 0;
 
@@ -623,12 +705,9 @@ public sealed class MainForm : Form
             BeginInvoke(() =>
             {
                 if (_loopEnabled && _activePlaybackMelody.Notes.Count > 0)
-                {
                     StartPlayback(0);
-                }
                 else
                 {
-                    _playTimer.Stop();
                     _btnPlay.Text = "Play";
                     _pianoRoll.PlayheadBeat = -1;
                     _seekBeat = 0;
@@ -637,41 +716,43 @@ public sealed class MainForm : Form
         });
 
         _btnPlay.Text = "Stop";
-        _playTimer.Start();
     }
 
     private void StopPlayback()
     {
-        _playTimer.Stop();
         _previewer.Stop();
         _btnPlay.Text = "Play";
         _pianoRoll.PlayheadBeat = -1;
         _seekBeat = 0;
     }
 
-    private void OnPlayTimerTick()
+    private void OnUiTimerTick()
     {
-        if (!_previewer.IsPlaying)
-        {
-            _playTimer.Stop();
+        if (_previewer.IsPlaying)
+            _pianoRoll.PlayheadBeat = _previewer.CurrentBeat;
+        else if (_btnPlay.Text == "Stop")
             _btnPlay.Text = "Play";
-            return;
-        }
-        _pianoRoll.PlayheadBeat = _previewer.CurrentBeat;
+
+        var wave = _previewer.GetLiveWaveform(160);
+        if (wave.Length >= 2)
+            _visualizer.UpdateWave(wave, _previewer.ToneMode == PreviewToneMode.Piezo ? "PIEZO LIVE" : "SOFT LIVE");
+        else
+            _visualizer.Clear("IDLE");
     }
 
     private void UpdateMetrics()
     {
         var melody = CurrentMelody();
         double bars = _pianoRoll.TotalBeats / 4.0;
-        _statusRight.Text = $"{_pianoRoll.NoteCount} notes · {bars:0.0} bars · {melody.TotalSeconds:0.0} s · {melody.Bpm} BPM";
+        string slotName = _activeSlot == 0 ? "START" : (_activeSlot == 1 ? "END" : "ALERT");
+        _statusRight.Text = $"{slotName} · {_pianoRoll.NoteCount} notes · {bars:0.0} bars · {melody.TotalSeconds:0.0} s · {melody.Bpm} BPM";
     }
 
     private void SetStatus(string text) => _statusLeft.Text = text;
 
     private void SaveJson()
     {
-        using var dlg = new SaveFileDialog { Filter = "Melody (*.json)|*.json", FileName = "sparkx_melody.json" };
+        using var dlg = new SaveFileDialog { Filter = "Melody (*.json)|*.json", FileName = $"sparkx_slot{_activeSlot + 1}.json" };
         if (dlg.ShowDialog() != DialogResult.OK) return;
         File.WriteAllText(dlg.FileName, CurrentMelody().ToJson());
         SetStatus($"Saved {Path.GetFileName(dlg.FileName)}");
@@ -679,55 +760,30 @@ public sealed class MainForm : Form
 
     private void OpenJson()
     {
-        using var dlg = new OpenFileDialog { Filter = "Melody (*.json)|*.json" };
-        if (dlg.ShowDialog() != DialogResult.OK) return;
-        try
-        {
-            StopPlayback();
-            var loaded = Melody.FromJson(File.ReadAllText(dlg.FileName));
-            _bpm.Value = Math.Clamp(loaded.Bpm, (int)_bpm.Minimum, (int)_bpm.Maximum);
-            _pianoRoll.LoadFromMelody(loaded);
-            SetStatus($"Loaded {Path.GetFileName(dlg.FileName)}");
-        }
-        catch (Exception ex)
-        {
-            SetStatus("Load error: " + ex.Message);
-        }
+        using var dlg = new OpenFileDialog { Filter = "Melody / MIDI (*.json;*.mid;*.midi)|*.json;*.mid;*.midi" };
+        if (dlg.ShowDialog() == DialogResult.OK)
+            ImportFileByPath(dlg.FileName);
     }
 
     private void ExportWav()
     {
         var melody = CurrentMelody();
         if (melody.Notes.Count == 0) { SetStatus("Nothing to export."); return; }
-        using var dlg = new SaveFileDialog { Filter = "WAV Audio (*.wav)|*.wav", FileName = "sparkx_melody.wav" };
+        using var dlg = new SaveFileDialog { Filter = "WAV Audio (*.wav)|*.wav", FileName = $"sparkx_slot{_activeSlot + 1}.wav" };
         if (dlg.ShowDialog() != DialogResult.OK) return;
-        try
-        {
-            Previewer.ExportWav(melody, dlg.FileName, _previewer.ToneMode, _previewer.Volume);
-            SetStatus($"Exported audio: {Path.GetFileName(dlg.FileName)}");
-        }
-        catch (Exception ex)
-        {
-            SetStatus("Export error: " + ex.Message);
-        }
+        Previewer.ExportWav(melody, dlg.FileName, _previewer.ToneMode, _previewer.Volume);
+        SetStatus($"Exported {Path.GetFileName(dlg.FileName)}");
     }
 
     private void ExportShell()
     {
         var melody = CurrentMelody();
         if (melody.Notes.Count == 0) { SetStatus("Nothing to export."); return; }
-        using var dlg = new SaveFileDialog { Filter = "Shell Script (*.sh)|*.sh", FileName = "beep_sequence.sh" };
+        using var dlg = new SaveFileDialog { Filter = "Shell Script (*.sh)|*.sh", FileName = $"mode{_activeSlot + 1}_sequence.sh" };
         if (dlg.ShowDialog() != DialogResult.OK) return;
-        try
-        {
-            string body = "mode_sequence()\n{\n" + ScriptGenerator.BuildBody(melody) + "}\n";
-            File.WriteAllText(dlg.FileName, body.Replace("\r\n", "\n"));
-            SetStatus($"Exported shell snippet: {Path.GetFileName(dlg.FileName)}");
-        }
-        catch (Exception ex)
-        {
-            SetStatus("Export error: " + ex.Message);
-        }
+        string body = $"mode{_activeSlot + 1}_sequence()\n{{\n" + ScriptGenerator.BuildBody(melody) + "}\n";
+        File.WriteAllText(dlg.FileName, body.Replace("\r\n", "\n"));
+        SetStatus($"Exported {Path.GetFileName(dlg.FileName)}");
     }
 
     private async Task FindPrinterAsync()
@@ -739,59 +795,60 @@ public sealed class MainForm : Form
         try
         {
             string? ip = await DiscoveryHelper.FindPrinterIpAsync(_host.Text.Trim());
-            if (!string.IsNullOrWhiteSpace(ip))
-            {
-                _host.Text = ip;
-                SetStatus($"Found Moonraker printer at {ip}:7125");
-            }
-            else
-            {
-                SetStatus("No Moonraker printer found on known/local subnets.");
-            }
+            if (!string.IsNullOrWhiteSpace(ip)) { _host.Text = ip; SetStatus($"Found Moonraker at {ip}:7125"); }
+            else SetStatus("No Moonraker printer found.");
         }
-        catch (Exception ex)
-        {
-            SetStatus("Discovery error: " + ex.Message);
-        }
-        finally
-        {
-            _btnFindIp.Enabled = true;
-            _isBusy = false;
-        }
+        catch (Exception ex) { SetStatus("Discovery error: " + ex.Message); }
+        finally { _btnFindIp.Enabled = true; _isBusy = false; }
     }
 
     private PrinterClient Client() => new(_host.Text.Trim(), _user.Text.Trim(), _password.Text);
 
-    private int[] SelectedModes() =>
-        _modeButtons.Select((b, i) => (b, mode: i + 1)).Where(x => x.b.Toggled).Select(x => x.mode).ToArray();
-
-    private async Task SendAsync()
+    private Task SendActiveSlotAsync()
     {
-        var melody = CurrentMelody();
-        if (melody.Notes.Count == 0) { SetStatus("Add some notes first."); return; }
-        var modes = SelectedModes();
-        if (modes.Length == 0) { SetStatus("Select at least one mode (Start / End / Alert)."); return; }
+        SaveActiveSlotFromRoll();
+        var melody = _slots[_activeSlot];
+        if (melody.Notes.Count == 0) { SetStatus("Active slot is empty."); return Task.CompletedTask; }
+        int mode = _activeSlot + 1;
 
-        await RunAsync("Installing melody on printer...", async client =>
+        return RunAsync($"Installing mode {mode} on printer...", async client =>
         {
             if (await client.IsPrintingAsync())
                 return "Blocked: printer is currently printing.";
-            return await Task.Run(() => client.Install(melody, modes));
+            return await Task.Run(() => client.Install(melody, new[] { mode }));
         });
     }
 
-    private Task TestAsync() => RunAsync("Playing on printer...", async client =>
+    private Task SendPackAsync()
     {
-        if (await client.IsPrintingAsync())
-            return "Blocked: printer is currently printing.";
-        await Task.Run(() => client.Play(SelectedModes().FirstOrDefault(1)));
-        return "Played test melody on printer.";
+        SaveActiveSlotFromRoll();
+        return RunAsync("Installing 3-slot sound pack on printer...", async client =>
+        {
+            if (await client.IsPrintingAsync())
+                return "Blocked: printer is currently printing.";
+            return await Task.Run(() =>
+            {
+                string last = "Nothing to install.";
+                for (int i = 0; i < _slots.Length; i++)
+                {
+                    if (_slots[i].Notes.Count > 0)
+                        last = client.Install(_slots[i], new[] { i + 1 });
+                }
+                return "Sound pack installed. " + last;
+            });
+        });
+    }
+
+    private Task TestAsync() => RunAsync($"Playing slot {_activeSlot + 1} on printer...", async client =>
+    {
+        if (await client.IsPrintingAsync()) return "Blocked: printer is currently printing.";
+        await Task.Run(() => client.Play(_activeSlot + 1));
+        return $"Played mode {_activeSlot + 1} on printer.";
     });
 
     private Task RestoreAsync() => RunAsync("Restoring original script...", async client =>
     {
-        if (await client.IsPrintingAsync())
-            return "Blocked: printer is currently printing.";
+        if (await client.IsPrintingAsync()) return "Blocked: printer is currently printing.";
         await Task.Run(client.Restore);
         return "Original buzzer script restored.";
     });
