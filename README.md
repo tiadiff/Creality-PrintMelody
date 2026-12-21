@@ -1,6 +1,8 @@
 # Creality SPARKX Melody Studio
 
-A dark-theme **Piano Roll DAW** for composing custom start/end/alert melodies for the **Creality SPARKX i7** 3D printer and installing them over SSH, replacing the stock buzzer tunes. Includes instant note auditioning, local audio preview with smooth envelopes, and 22 built-in presets.
+A dark-theme **Piano Roll DAW** for composing custom start/end/alert melodies for the **Creality SPARKX i7** 3D printer and installing them over SSH, replacing the stock buzzer tunes. Includes a 3-slot Sound Pack editor, searchable preset library with sparklines, live oscilloscope, MIDI/RTTTL import, algorithmic mood generator, and instant note auditioning.
+
+![Creality SparkX Melody Studio](docs/screenshot.png)
 
 > Unofficial community tool. Not affiliated with or endorsed by Creality.
 
