@@ -26,7 +26,7 @@ internal sealed class PresetBrowserControl : Control
 
         _search = new TextBox
         {
-            PlaceholderText = "Search presets & saved...",
+            PlaceholderText = "Search presets and saved...",
             Dock = DockStyle.Fill,
             BackColor = Theme.BgControl,
             ForeColor = Theme.TextPrimary,

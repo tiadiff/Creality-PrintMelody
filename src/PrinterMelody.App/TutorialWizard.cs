@@ -183,8 +183,8 @@ internal sealed class TutorialWizard
     private sealed class WizardDialog : Form
     {
         private readonly Label _stepLbl = new() { AutoSize = true, ForeColor = Theme.Accent, Font = Theme.UiSmallBold };
-        private readonly Label _titleLbl = new() { AutoSize = true, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
-        private readonly Label _descLbl = new() { ForeColor = Theme.TextSecondary, Font = Theme.UiFont };
+        private readonly Label _titleLbl = new() { AutoSize = true, UseMnemonic = false, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
+        private readonly Label _descLbl = new() { UseMnemonic = false, ForeColor = Theme.TextSecondary, Font = Theme.UiFont };
         private readonly DarkButton _btnClose;
         private readonly DarkButton _btnBack;
         private readonly DarkButton _btnNext;

@@ -32,7 +32,7 @@ public sealed class MainForm : Form
     private readonly DarkButton[] _slotTabs;
 
     private readonly NumericUpDown _bpm = Theme.CreateNumeric(30, 300, 150, 56);
-    private readonly ComboBox _snap = Theme.CreateComboBox(56);
+    private readonly ComboBox _snap = Theme.CreateComboBox(68);
     private readonly ComboBox _scale = Theme.CreateComboBox(76);
     private readonly ComboBox _scaleRoot = Theme.CreateComboBox(44);
     private readonly ComboBox _mood = Theme.CreateComboBox(86);
@@ -51,7 +51,7 @@ public sealed class MainForm : Form
     private readonly TextBox _user = Theme.CreateTextBox("root", 56);
     private readonly TextBox _password = Theme.CreateTextBox("", 104, password: true);
 
-    private readonly Label _statusLeft = new() { AutoSize = true, ForeColor = Theme.TextSecondary, Font = Theme.UiSmall };
+    private readonly Label _statusLeft = new() { AutoSize = true, UseMnemonic = false, ForeColor = Theme.TextSecondary, Font = Theme.UiSmall };
     private readonly Label _statusHover = new() { AutoSize = true, ForeColor = Theme.Accent, Font = Theme.MonoSmall };
     private readonly Label _statusRight = new() { AutoSize = true, ForeColor = Theme.TextMuted, Font = Theme.MonoSmall };
 
@@ -561,6 +561,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Top,
             Height = 14,
             Text = caption,
+            UseMnemonic = false,
             ForeColor = Theme.TextHint,
             Font = new Font("Segoe UI", 6.5f, FontStyle.Bold),
             BackColor = Color.Transparent,

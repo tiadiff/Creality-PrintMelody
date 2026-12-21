@@ -17,6 +17,8 @@
 - Bumped version to v1.1.0 and updated README documentation for GitHub release.
 - Reorganized `MainForm.cs` into a clean 4-zone studio layout with rounded labeled section cards (`PLAYBACK & AUDIO`, `COMPOSE & IMPORT`, `GRID`/`INPUT`/`TRANSFORM`/`VIEW`, `PRINTER CONNECTION`, `DEPLOY & TEST`) and centered 3-slot switcher.
 - Bumped version to v1.2.0 and updated README documentation for GitHub release.
+- Updated `docs/screenshot.png` to the new 4-zone studio layout.
 ### Fixed
 - Corrected pitch and rhythmic timing bugs across `MelodyPresets.cs` (`Windows XP Startup`, `Megalovania`, `Mission Impossible`, `Pink Panther`, `Mario Flagpole Clear`, `Super Mario Intro`, `Print Complete`) and added fade-in/fade-out note envelopes in `Previewer.cs` to prevent popping/distortion.
 - Cross-checked all 22 presets against published Arduino / Robson Couto references, fixed `Hedwig's Theme`, `Pink Panther`, `Nokia Classic`, `Super Mario Intro`, `Fur Elise`, and `Windows XP Startup`, and labeled verified entries with checkmark and uncertain/adapted ones with `(ATT)`.
+- Disabled label mnemonics (`UseMnemonic = false`) on card headers, status bar, and wizard popup so `&` renders properly, widened `SNAP` dropdown to `68px`, and cleaned search placeholder text.
