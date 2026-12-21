@@ -5,6 +5,7 @@
 - Redesigned `PrinterMelody.App` into a dark-theme Piano Roll DAW (`PianoRollControl`, `Theme`, `MelodyPresets`) with clickable piano audition, drag move/resize, right-click delete, undo, transpose, presets, loop preview, playhead tracking, and monochrome UI with emerald accent (`#10B981`).
 - Added multi-resolution `Resources/app.ico` and complete assembly metadata/properties (`SparkXMelodyStudio.exe`, version, title, product, description, author, copyright, license) in `PrinterMelody.App.csproj`.
 - Added 15 verified iconic presets to `MelodyPresets.cs` and fixed timing/pitch accuracy of existing presets (22 total).
+- Upgraded DAW with interactive draggable scrollbars, multi-select marquee, redo, copy/paste/duplicate, scale-guide highlighting, step-recording with PC keyboard piano, piezo sweet-spot marker, Soft/Piezo tone toggle, volume slider, Fit/Reverse/Stretch tools, WAV/SH export, owner-drawn dark dropdowns, and read-only Moonraker IP discovery (`DiscoveryHelper`).
 ### Changed
 - Merged `PrinterMelody.Core` into `src/PrinterMelody.App/Core` and updated `PrinterMelody.slnx` and `PrinterMelody.Tests.csproj`.
 - Removed blue tint from dark palette so all grays in `Theme.cs` and `PianoRollControl.cs` are strictly neutral (`R == G == B`).

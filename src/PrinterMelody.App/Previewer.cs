@@ -4,7 +4,16 @@ using PrinterMelody.Core;
 
 namespace PrinterMelody.App;
 
-/// <summary>Local preview: renders melodies and single audition tones as square waves matching the printer buzzer.</summary>
+public enum PreviewToneMode
+{
+    Soft,
+    Piezo
+}
+
+/// <summary>
+/// Local preview renderer & player: supports faithful raw Piezo square wave and a gentle Soft filtered mode,
+/// plus volume control, instant single-tone auditioning, and WAV file export.
+/// </summary>
 public sealed class Previewer : IDisposable
 {
     private const int SampleRate = 44100;
@@ -15,35 +24,60 @@ public sealed class Previewer : IDisposable
     private int _activeBpm = 120;
     private bool _userStopped;
 
+    public PreviewToneMode ToneMode { get; set; } = PreviewToneMode.Soft;
+    public double Volume { get; set; } = 0.72;
+
     public bool IsPlaying => _output?.PlaybackState == PlaybackState.Playing;
 
     public double CurrentBeat =>
         IsPlaying ? _startBeatOffset + (_clock.Elapsed.TotalSeconds * _activeBpm / 60.0) : -1;
 
-    public static byte[] Render(Melody melody)
+    public static byte[] Render(Melody melody) => Render(melody, PreviewToneMode.Piezo, 0.72);
+
+    public static byte[] Render(Melody melody, PreviewToneMode mode, double volume)
     {
+        double clampedVol = Math.Clamp(volume, 0.0, 1.0);
+        double peak = (mode == PreviewToneMode.Piezo ? 5400.0 : 7200.0) * clampedVol;
+        double lp = 0.0;
+        const double alpha = 0.22; // gentle 1-pole low-pass for Soft preview mode
+
         var samples = new List<short>();
         foreach (var note in melody.Notes)
         {
             double seconds = note.Beats * melody.BeatSeconds;
             int total = (int)(seconds * SampleRate);
             int gap = note.IsRest ? total : Math.Min(total, (int)(ScriptGenerator.GapSeconds * SampleRate));
-            int tone = total - gap;
+            int tone = Math.Max(0, total - gap);
 
-            if (!note.IsRest)
+            if (!note.IsRest && tone > 0)
             {
                 double freq = Melody.Frequency(note.Name, note.Octave);
-                int fadeIn = Math.Min(tone / 4, (int)(0.003 * SampleRate));
-                int fadeOut = Math.Min(tone / 4, (int)(0.006 * SampleRate));
+                int fadeIn = Math.Min(tone / 4, (int)(0.004 * SampleRate));
+                int fadeOut = Math.Min(tone / 3, (int)((mode == PreviewToneMode.Soft ? 0.016 : 0.006) * SampleRate));
+
                 for (int i = 0; i < tone; i++)
                 {
                     double phase = (i * freq / SampleRate) % 1.0;
+                    double raw = phase < 0.5 ? peak : -peak;
+                    double val;
+                    if (mode == PreviewToneMode.Soft)
+                    {
+                        lp += alpha * (raw - lp);
+                        val = lp;
+                    }
+                    else
+                    {
+                        val = raw;
+                    }
+
                     double env = 1.0;
                     if (fadeIn > 0 && i < fadeIn) env = i / (double)fadeIn;
                     else if (fadeOut > 0 && i > tone - fadeOut) env = (tone - i) / (double)fadeOut;
-                    samples.Add((short)((phase < 0.5 ? 4800 : -4800) * env));
+                    samples.Add((short)Math.Clamp(val * env, short.MinValue, short.MaxValue));
                 }
             }
+
+            lp = 0.0;
             for (int i = 0; i < gap; i++) samples.Add(0);
         }
 
@@ -52,10 +86,17 @@ public sealed class Previewer : IDisposable
         return bytes;
     }
 
+    public static void ExportWav(Melody melody, string outputPath, PreviewToneMode mode, double volume)
+    {
+        byte[] pcm = Render(melody, mode, volume);
+        using var writer = new WaveFileWriter(outputPath, new WaveFormat(SampleRate, 16, 1));
+        writer.Write(pcm, 0, pcm.Length);
+    }
+
     public void Play(Melody melody, double startBeat = 0, Action? onFinished = null)
     {
         Stop();
-        byte[] pcm = Render(melody);
+        byte[] pcm = Render(melody, ToneMode, Volume);
         if (pcm.Length == 0)
         {
             onFinished?.Invoke();
@@ -87,7 +128,7 @@ public sealed class Previewer : IDisposable
         _output.Play();
     }
 
-    /// <summary>Plays a short instant tone for piano-key / note-placement auditioning.</summary>
+    /// <summary>Plays a short instant tone for piano-key / note-placement / keyboard auditioning.</summary>
     public void PlayTone(string noteName, int octave, double seconds = 0.14)
     {
         try
@@ -99,15 +140,20 @@ public sealed class Previewer : IDisposable
             double freq = Melody.Frequency(noteName, octave);
             int total = (int)(seconds * SampleRate);
             var samples = new short[total];
-            int fade = Math.Min(total / 4, (int)(0.012 * SampleRate));
+            double peak = (ToneMode == PreviewToneMode.Piezo ? 4600.0 : 6200.0) * Math.Clamp(Volume, 0.0, 1.0);
+            int fadeIn = Math.Min(total / 4, (int)(0.004 * SampleRate));
+            int fadeOut = Math.Min(total / 2, (int)(0.022 * SampleRate));
+            double lp = 0.0;
 
             for (int i = 0; i < total; i++)
             {
                 double phase = (i * freq / SampleRate) % 1.0;
+                double raw = phase < 0.5 ? peak : -peak;
+                double val = ToneMode == PreviewToneMode.Soft ? (lp += 0.22 * (raw - lp)) : raw;
                 double env = 1.0;
-                if (fade > 0 && i > total - fade)
-                    env = (total - i) / (double)fade;
-                samples[i] = (short)((phase < 0.5 ? 4500 : -4500) * env);
+                if (fadeIn > 0 && i < fadeIn) env = i / (double)fadeIn;
+                else if (fadeOut > 0 && i > total - fadeOut) env = (total - i) / (double)fadeOut;
+                samples[i] = (short)Math.Clamp(val * env, short.MinValue, short.MaxValue);
             }
 
             var bytes = new byte[samples.Length * 2];
