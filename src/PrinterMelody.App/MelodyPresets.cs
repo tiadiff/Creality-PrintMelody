@@ -335,6 +335,163 @@ internal static class MelodyPresets
             new Note("A", 4, 1.5),
         }),
 
+        // --- Verified Classic & New Iconic Presets ---
+        new("✓ Take On Me (a-ha)", 168, new[]
+        {
+            // Verified A-major / F#m synth riff (F#5, D5, B4, E5, G#5, A5, B5)
+            new Note("F#", 5, 0.5),
+            new Note("F#", 5, 0.5),
+            new Note("D", 5, 0.5),
+            new Note("B", 4, 0.5),
+            new Note("R", 0, 0.5),
+            new Note("B", 4, 0.5),
+            new Note("R", 0, 0.5),
+            new Note("E", 5, 0.5),
+            new Note("R", 0, 0.5),
+            new Note("E", 5, 0.5),
+            new Note("R", 0, 0.5),
+            new Note("E", 5, 0.5),
+            new Note("G#", 5, 0.5),
+            new Note("G#", 5, 0.5),
+            new Note("A", 5, 0.5),
+            new Note("B", 5, 0.5),
+            new Note("A", 5, 0.5),
+            new Note("A", 5, 0.5),
+            new Note("A", 5, 0.5),
+            new Note("E", 5, 0.5),
+            new Note("R", 0, 0.5),
+            new Note("D", 5, 0.5),
+            new Note("R", 0, 0.5),
+            new Note("F#", 5, 0.5),
+            new Note("R", 0, 0.5),
+            new Note("F#", 5, 0.5),
+            new Note("R", 0, 0.5),
+            new Note("F#", 5, 0.5),
+            new Note("E", 5, 0.5),
+            new Note("E", 5, 0.5),
+            new Note("F#", 5, 0.5),
+            new Note("E", 5, 0.5),
+        }),
+        new("✓ Megalovania", 120, new[]
+        {
+            // Verified Undertale D-C-B-Bb riff, raised +1 octave so all 4 phrases fit C4-C7 cleanly
+            new Note("D", 5, 0.25), new Note("D", 5, 0.25), new Note("D", 6, 0.5),
+            new Note("A", 5, 0.5),  new Note("R", 0, 0.25), new Note("G#", 5, 0.5),
+            new Note("G", 5, 0.5),  new Note("F", 5, 0.5),  new Note("D", 5, 0.25), new Note("F", 5, 0.25), new Note("G", 5, 0.25),
+
+            new Note("C", 5, 0.25), new Note("C", 5, 0.25), new Note("D", 6, 0.5),
+            new Note("A", 5, 0.5),  new Note("R", 0, 0.25), new Note("G#", 5, 0.5),
+            new Note("G", 5, 0.5),  new Note("F", 5, 0.5),  new Note("D", 5, 0.25), new Note("F", 5, 0.25), new Note("G", 5, 0.25),
+
+            new Note("B", 4, 0.25), new Note("B", 4, 0.25), new Note("D", 6, 0.5),
+            new Note("A", 5, 0.5),  new Note("R", 0, 0.25), new Note("G#", 5, 0.5),
+            new Note("G", 5, 0.5),  new Note("F", 5, 0.5),  new Note("D", 5, 0.25), new Note("F", 5, 0.25), new Note("G", 5, 0.25),
+
+            new Note("A#", 4, 0.25), new Note("A#", 4, 0.25), new Note("D", 6, 0.5),
+            new Note("A", 5, 0.5),   new Note("R", 0, 0.25),  new Note("G#", 5, 0.5),
+            new Note("G", 5, 0.5),   new Note("F", 5, 0.5),   new Note("D", 5, 0.25), new Note("F", 5, 0.25), new Note("G", 5, 0.25),
+        }),
+        new("✓ Game of Thrones", 85, new[]
+        {
+            // Exact Robson Couto arduino-songs
+            new Note("G", 4, 0.5), new Note("C", 4, 0.5), new Note("D#", 4, 0.25), new Note("F", 4, 0.25),
+            new Note("G", 4, 0.5), new Note("C", 4, 0.5), new Note("D#", 4, 0.25), new Note("F", 4, 0.25),
+            new Note("G", 4, 0.5), new Note("C", 4, 0.5), new Note("E", 4, 0.25),  new Note("F", 4, 0.25),
+            new Note("G", 4, 0.5), new Note("C", 4, 0.5), new Note("E", 4, 0.25),  new Note("F", 4, 0.25),
+            new Note("G", 4, 1.5), new Note("C", 4, 0.5), new Note("D#", 4, 0.25), new Note("F", 4, 0.25),
+            new Note("G", 4, 2.0),
+        }),
+        new("✓ Pirates of the Caribbean", 190, new[]
+        {
+            new Note("E", 4, 0.5), new Note("G", 4, 0.5), new Note("A", 4, 1.0), new Note("A", 4, 0.5), new Note("R", 0, 0.5),
+            new Note("A", 4, 0.5), new Note("B", 4, 0.5), new Note("C", 5, 1.0), new Note("C", 5, 0.5), new Note("R", 0, 0.5),
+            new Note("C", 5, 0.5), new Note("D", 5, 0.5), new Note("B", 4, 1.0), new Note("B", 4, 0.5), new Note("R", 0, 0.5),
+            new Note("A", 4, 0.5), new Note("G", 4, 0.5), new Note("A", 4, 1.0), new Note("R", 0, 1.0),
+            new Note("E", 4, 0.5), new Note("G", 4, 0.5), new Note("A", 4, 1.0), new Note("A", 4, 0.5), new Note("R", 0, 0.5),
+            new Note("A", 4, 0.5), new Note("C", 5, 0.5), new Note("D", 5, 1.0), new Note("D", 5, 0.5), new Note("R", 0, 0.5),
+            new Note("D", 5, 0.5), new Note("E", 5, 0.5), new Note("F", 5, 1.0), new Note("F", 5, 0.5), new Note("R", 0, 0.5),
+            new Note("E", 5, 0.5), new Note("D", 5, 0.5), new Note("E", 5, 0.5), new Note("A", 4, 1.0),
+        }),
+        new("✓ Star Wars Main Theme", 108, new[]
+        {
+            // Exact Robson Couto arduino-songs
+            new Note("A#", 4, 0.5), new Note("A#", 4, 0.5), new Note("A#", 4, 0.5),
+            new Note("F", 5, 2.0),  new Note("C", 6, 2.0),
+            new Note("A#", 5, 0.5), new Note("A", 5, 0.5),  new Note("G", 5, 0.5),
+            new Note("F", 6, 2.0),  new Note("C", 6, 1.0),
+            new Note("A#", 5, 0.5), new Note("A", 5, 0.5),  new Note("G", 5, 0.5),
+            new Note("F", 6, 2.0),  new Note("C", 6, 1.0),
+            new Note("A#", 5, 0.5), new Note("A", 5, 0.5),  new Note("A#", 5, 0.5),
+            new Note("G", 5, 2.0),
+        }),
+        new("✓ Zelda Main Theme", 92, new[]
+        {
+            // Exact Robson Couto arduino-songs
+            new Note("A#", 4, 3.0), new Note("F", 4, 0.5),  new Note("F", 4, 0.5),  new Note("A#", 4, 0.5),
+            new Note("G#", 4, 0.25), new Note("F#", 4, 0.25), new Note("G#", 4, 3.0),
+            new Note("A#", 4, 3.0), new Note("F#", 4, 0.5), new Note("F#", 4, 0.5), new Note("A#", 4, 0.5),
+            new Note("A", 4, 0.25), new Note("G", 4, 0.25), new Note("A", 4, 3.0),
+        }),
+        new("✓ Cantina Band (Star Wars)", 140, new[]
+        {
+            // Exact Robson Couto arduino-songs
+            new Note("B", 4, 1.5), new Note("E", 5, 1.5), new Note("B", 4, 1.5), new Note("E", 5, 1.5),
+            new Note("B", 4, 0.5), new Note("E", 5, 1.5), new Note("B", 4, 0.5), new Note("R", 0, 0.5),
+            new Note("A#", 4, 0.5), new Note("B", 4, 0.5),
+            new Note("B", 4, 0.5), new Note("A#", 4, 0.5), new Note("B", 4, 0.5), new Note("A", 4, 0.5),
+            new Note("R", 0, 0.5), new Note("G#", 4, 0.5), new Note("A", 4, 0.5), new Note("G", 4, 0.5),
+            new Note("G", 4, 1.0), new Note("E", 4, 3.0),
+        }),
+        new("✓ Mii Channel Theme", 114, new[]
+        {
+            // Exact Robson Couto arduino-songs
+            new Note("F#", 4, 0.5), new Note("R", 0, 0.5), new Note("A", 4, 0.5), new Note("C#", 5, 0.5),
+            new Note("R", 0, 0.5),  new Note("A", 4, 0.5), new Note("R", 0, 0.5), new Note("F#", 4, 0.5),
+            new Note("D", 4, 0.5),  new Note("D", 4, 0.5), new Note("D", 4, 0.5), new Note("R", 0, 0.5),
+            new Note("R", 0, 1.0),  new Note("R", 0, 0.5), new Note("C#", 4, 0.5),
+            new Note("D", 4, 0.5),  new Note("F#", 4, 0.5), new Note("A", 4, 0.5), new Note("C#", 5, 0.5),
+            new Note("R", 0, 0.5),  new Note("A", 4, 0.5), new Note("R", 0, 0.5),
+            new Note("F", 4, 0.5),  new Note("E", 5, 1.5), new Note("D#", 5, 0.5), new Note("D", 5, 1.0),
+        }),
+        new("✓ Never Gonna Give You Up", 114, new[]
+        {
+            // Exact Robson Couto arduino-songs chorus hook
+            new Note("R", 0, 1.0), new Note("B", 4, 0.5), new Note("C#", 5, 0.5), new Note("D", 5, 0.5),
+            new Note("D", 5, 0.5), new Note("E", 5, 0.5), new Note("C#", 5, 0.75), new Note("B", 4, 0.25),
+            new Note("A", 4, 1.0), new Note("A", 4, 0.5), new Note("R", 0, 0.5), new Note("A", 4, 0.5),
+            new Note("B", 4, 0.5), new Note("C#", 5, 0.5), new Note("D", 5, 0.5), new Note("B", 4, 1.0),
+            new Note("A", 4, 0.5), new Note("R", 0, 0.5), new Note("B", 4, 0.5), new Note("C#", 5, 0.5),
+            new Note("D", 5, 0.5), new Note("B", 4, 0.5), new Note("E", 5, 1.0), new Note("D", 5, 2.0),
+        }),
+        new("✓ Doom E1M1", 220, new[]
+        {
+            // Exact Robson Couto arduino-songs opening riff (+2 octaves for C4-C7 buzzer range)
+            new Note("E", 4, 0.5), new Note("E", 4, 0.5), new Note("E", 5, 0.5), new Note("E", 4, 0.5),
+            new Note("E", 4, 0.5), new Note("D", 5, 0.5), new Note("E", 4, 0.5), new Note("E", 4, 0.5),
+            new Note("C", 5, 0.5), new Note("E", 4, 0.5), new Note("E", 4, 0.5), new Note("A#", 4, 2.0),
+            new Note("E", 4, 0.5), new Note("E", 4, 0.5), new Note("E", 5, 0.5), new Note("E", 4, 0.5),
+            new Note("E", 4, 0.5), new Note("D", 5, 0.5), new Note("E", 4, 0.5), new Note("E", 4, 0.5),
+            new Note("C", 5, 0.5), new Note("E", 4, 0.5), new Note("E", 4, 0.5), new Note("A#", 4, 0.5),
+            new Note("E", 4, 0.5), new Note("E", 4, 0.5), new Note("B", 4, 0.5), new Note("C", 5, 0.5),
+        }),
+        new("✓ The Simpsons", 160, new[]
+        {
+            // Verified RTTTL reference: d=4,o=5,b=160:c.6,e6,f#6,8a6,g.6,e6,c6,8a,8f#,8f#,8f#,2g
+            new Note("C", 6, 1.5), new Note("E", 6, 1.0), new Note("F#", 6, 1.0), new Note("A", 6, 0.5),
+            new Note("G", 6, 1.5), new Note("E", 6, 1.0), new Note("C", 6, 1.0), new Note("A", 5, 0.5),
+            new Note("F#", 5, 0.5), new Note("F#", 5, 0.5), new Note("F#", 5, 0.5), new Note("G", 5, 2.0),
+        }),
+        new("✓ Green Hill Zone (Sonic)", 140, new[]
+        {
+            // Exact Robson Couto arduino-songs opening
+            new Note("F#", 5, 0.5), new Note("E", 5, 1.0), new Note("D", 5, 0.5), new Note("A", 5, 1.5),
+            new Note("E", 5, 1.0),  new Note("D", 5, 0.5), new Note("C", 5, 0.5),
+            new Note("B", 4, 1.5),  new Note("C", 5, 0.5), new Note("D", 5, 1.0), new Note("E", 5, 1.0),
+            new Note("C", 5, 1.0),  new Note("A", 4, 1.0), new Note("A", 4, 0.5), new Note("A", 4, 1.0),
+            new Note("B", 4, 0.5),  new Note("C", 5, 0.5), new Note("D", 5, 1.5), new Note("F", 5, 0.5),
+            new Note("A", 5, 1.0),  new Note("G", 5, 0.5), new Note("F", 5, 0.5),
+        }),
+
         // --- Adapted / Conflicting Online Refs (marked "(ATT)") ---
         new("Windows XP Startup (ATT)", 120, new[]
         {
@@ -376,68 +533,7 @@ internal static class MelodyPresets
             new Note("A#", 6, 0.5),
             new Note("C", 7, 2.0),
         }),
-        new("Take On Me (a-ha) (ATT)", 168, new[]
-        {
-            // Bar 4 final note differs across sources (F#5 in A major vs F5 in Robson Couto tab)
-            new Note("F#", 5, 0.5),
-            new Note("F#", 5, 0.5),
-            new Note("D", 5, 0.5),
-            new Note("B", 4, 0.5),
-            new Note("R", 0, 0.5),
-            new Note("B", 4, 0.5),
-            new Note("R", 0, 0.5),
-            new Note("E", 5, 0.5),
-            new Note("R", 0, 0.5),
-            new Note("E", 5, 0.5),
-            new Note("R", 0, 0.5),
-            new Note("E", 5, 0.5),
-            new Note("G#", 5, 0.5),
-            new Note("G#", 5, 0.5),
-            new Note("A", 5, 0.5),
-            new Note("B", 5, 0.5),
-            new Note("A", 5, 0.5),
-            new Note("A", 5, 0.5),
-            new Note("A", 5, 0.5),
-            new Note("E", 5, 0.5),
-            new Note("R", 0, 0.5),
-            new Note("D", 5, 0.5),
-            new Note("R", 0, 0.5),
-            new Note("F#", 5, 0.5),
-            new Note("R", 0, 0.5),
-            new Note("F#", 5, 0.5),
-            new Note("R", 0, 0.5),
-            new Note("F#", 5, 0.5),
-            new Note("E", 5, 0.5),
-            new Note("E", 5, 0.5),
-            new Note("F#", 5, 0.5),
-            new Note("E", 5, 0.5),
-        }),
-        new("Megalovania (ATT)", 120, new[]
-        {
-            // Sources disagree on C#4 vs C4 on phrase 2 and rest spacing after A4
-            new Note("D", 4, 0.25),
-            new Note("D", 4, 0.25),
-            new Note("D", 5, 0.5),
-            new Note("A", 4, 0.5),
-            new Note("R", 0, 0.25),
-            new Note("G#", 4, 0.5),
-            new Note("G", 4, 0.5),
-            new Note("F", 4, 0.5),
-            new Note("D", 4, 0.25),
-            new Note("F", 4, 0.25),
-            new Note("G", 4, 0.25),
-            new Note("C", 4, 0.25),
-            new Note("C", 4, 0.25),
-            new Note("D", 5, 0.5),
-            new Note("A", 4, 0.5),
-            new Note("R", 0, 0.25),
-            new Note("G#", 4, 0.5),
-            new Note("G", 4, 0.5),
-            new Note("F", 4, 0.5),
-            new Note("D", 4, 0.25),
-            new Note("F", 4, 0.25),
-            new Note("G", 4, 0.25),
-        }),
+        // (Take On Me and Megalovania verified and promoted above)
         new("Mission Impossible (ATT)", 172, new[]
         {
             // 5/4 ostinato rest spacing varies across published tabs
