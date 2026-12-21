@@ -174,6 +174,7 @@ public sealed class MainForm : Form
         };
 
         _browser.PresetChosen += (preset, autoPlay) => LoadPresetIntoActiveSlot(preset, autoPlay);
+        _browser.UserPresetDeleteRequested += DeleteUserPreset;
 
         DragEnter += OnFileDragEnter;
         DragDrop += OnFileDrop;
@@ -200,6 +201,7 @@ public sealed class MainForm : Form
         Load += (_, _) =>
         {
             Theme.ApplyDarkTitleBar(this);
+            RefreshUserLibrary();
             SwitchSlot(0, savePrevious: false);
             _uiTimer.Start();
             SetStatus("Studio ready · Drag & drop .mid / .json files, pick from Library, or hit Gen!");
@@ -256,7 +258,7 @@ public sealed class MainForm : Form
         left.Controls.Add(Separator(22));
 
         left.Controls.Add(_btnPlay);
-        left.Controls.Add(Theme.CreateButton("Stop", (_, _) => StopPlayback(), width: 48, height: 28, "Stop & rewind", _tips));
+        left.Controls.Add(Theme.CreateButton("Rew", (_, _) => StopPlayback(), width: 48, height: 28, "Stop & rewind to start", _tips));
         left.Controls.Add(_btnLoop);
         left.Controls.Add(Separator(22));
 
@@ -494,6 +496,81 @@ public sealed class MainForm : Form
         SetStatus($"Editing slot: {slotName}");
     }
 
+    // --- Executable-Directory Melody Library ---
+    private static string AppDir => AppContext.BaseDirectory;
+    private static string UserMelodiesDir => Path.Combine(AppContext.BaseDirectory, "Melodies");
+
+    private void RefreshUserLibrary()
+    {
+        var loaded = new List<MelodyPresets.Preset>();
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void ScanFolder(string folder)
+        {
+            if (!Directory.Exists(folder)) return;
+            foreach (var file in Directory.EnumerateFiles(folder).OrderBy(f => f))
+            {
+                string name = Path.GetFileName(file);
+                string ext = Path.GetExtension(file).ToLowerInvariant();
+                if (name.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!seenPaths.Add(file)) continue;
+
+                try
+                {
+                    Melody? m = ext switch
+                    {
+                        ".json" => Melody.FromJson(File.ReadAllText(file)),
+                        ".mid" or ".midi" => MelodyStudioTools.ImportMidiFile(file),
+                        _ => null,
+                    };
+                    if (m == null || m.Notes.Count == 0) continue;
+
+                    loaded.Add(new MelodyPresets.Preset(
+                        Path.GetFileNameWithoutExtension(file),
+                        Math.Clamp(m.Bpm, 30, 300),
+                        m.Notes.ToArray(),
+                        IsUser: true,
+                        FilePath: file));
+                }
+                catch { }
+            }
+        }
+
+        // Load from both the exe directory itself and its Melodies subfolder
+        ScanFolder(AppDir);
+        ScanFolder(UserMelodiesDir);
+        _browser.SetUserPresets(loaded);
+    }
+
+    private string SaveMelodyToLibrary(string rawName, Melody melody)
+    {
+        Directory.CreateDirectory(UserMelodiesDir);
+        string safe = string.Concat(rawName.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).Trim();
+        if (string.IsNullOrWhiteSpace(safe)) safe = $"melody_{DateTime.Now:yyyyMMdd_HHmmss}";
+
+        string targetPath = Path.Combine(UserMelodiesDir, safe + ".json");
+        File.WriteAllText(targetPath, melody.ToJson());
+        RefreshUserLibrary();
+        return targetPath;
+    }
+
+    private void DeleteUserPreset(MelodyPresets.Preset preset)
+    {
+        if (string.IsNullOrWhiteSpace(preset.FilePath) || !File.Exists(preset.FilePath)) return;
+        try
+        {
+            File.Delete(preset.FilePath);
+            RefreshUserLibrary();
+            SetStatus($"Deleted {Path.GetFileName(preset.FilePath)}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus("Delete error: " + ex.Message);
+        }
+    }
+
     // --- Drag & Drop (.mid / .json) ---
     private void OnFileDragEnter(object? sender, DragEventArgs e)
     {
@@ -517,13 +594,16 @@ public sealed class MainForm : Form
                 ? MelodyStudioTools.ImportMidiFile(path)
                 : Melody.FromJson(File.ReadAllText(path));
 
+            // Persist imported melody permanently inside the program's Melodies library folder
+            string savedPath = SaveMelodyToLibrary(Path.GetFileNameWithoutExtension(path), loaded);
+
             _suppressSlotSave = true;
             _bpm.Value = Math.Clamp(loaded.Bpm, (int)_bpm.Minimum, (int)_bpm.Maximum);
             _pianoRoll.LoadFromMelody(loaded);
             _suppressSlotSave = false;
             SaveActiveSlotFromRoll();
             UpdateMetrics();
-            SetStatus($"Imported {Path.GetFileName(path)} ({loaded.Notes.Count(n => !n.IsRest)} notes, {loaded.Bpm} BPM)");
+            SetStatus($"Imported & saved to library: {Path.GetFileName(savedPath)}");
         }
         catch (Exception ex)
         {
@@ -629,6 +709,8 @@ public sealed class MainForm : Form
         try
         {
             var m = MelodyStudioTools.ParseRtttl(tb.Text);
+            string rtttlName = tb.Text.Split(':').FirstOrDefault()?.Trim() ?? "rtttl_melody";
+            string savedPath = SaveMelodyToLibrary(rtttlName, m);
             StopPlayback();
             _suppressSlotSave = true;
             _bpm.Value = Math.Clamp(m.Bpm, (int)_bpm.Minimum, (int)_bpm.Maximum);
@@ -636,7 +718,7 @@ public sealed class MainForm : Form
             _suppressSlotSave = false;
             SaveActiveSlotFromRoll();
             UpdateMetrics();
-            SetStatus($"Imported RTTTL ({m.Notes.Count(n => !n.IsRest)} notes, {m.Bpm} BPM)");
+            SetStatus($"Imported & saved to library: {Path.GetFileName(savedPath)}");
         }
         catch (Exception ex)
         {
@@ -752,9 +834,16 @@ public sealed class MainForm : Form
 
     private void SaveJson()
     {
-        using var dlg = new SaveFileDialog { Filter = "Melody (*.json)|*.json", FileName = $"sparkx_slot{_activeSlot + 1}.json" };
+        Directory.CreateDirectory(UserMelodiesDir);
+        using var dlg = new SaveFileDialog
+        {
+            Filter = "Melody (*.json)|*.json",
+            InitialDirectory = UserMelodiesDir,
+            FileName = $"sparkx_slot{_activeSlot + 1}.json",
+        };
         if (dlg.ShowDialog() != DialogResult.OK) return;
         File.WriteAllText(dlg.FileName, CurrentMelody().ToJson());
+        RefreshUserLibrary();
         SetStatus($"Saved {Path.GetFileName(dlg.FileName)}");
     }
 

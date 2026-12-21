@@ -8,6 +8,7 @@
 - Upgraded DAW with interactive draggable scrollbars, multi-select marquee, redo, copy/paste/duplicate, scale-guide highlighting, step-recording with PC keyboard piano, piezo sweet-spot marker, Soft/Piezo tone toggle, volume slider, Fit/Reverse/Stretch tools, WAV/SH export, owner-drawn dark dropdowns, and read-only Moonraker IP discovery (`DiscoveryHelper`).
 - Added 3-slot Sound Pack studio tabs (`START`/`END`/`ALERT`), searchable preset library sidebar with mini pitch-contour sparklines, live oscilloscope waveform visualizer, ghost note placement preview, algorithmic mood melody generator, RTTTL importer, and drag-and-drop Standard MIDI File (`.mid`) importer.
 - Added studio screenshot (`docs/screenshot.png`) prominently at the top of `README.md`.
+- Added automatic executable-directory melody library (`AppContext.BaseDirectory` and `Melodies/` subfolder) with persistent save on import/load, `USER` filter pill, and right-click delete in `PresetBrowserControl`; renamed duplicate `Stop` transport button to `Rew`.
 ### Changed
 - Merged `PrinterMelody.Core` into `src/PrinterMelody.App/Core` and updated `PrinterMelody.slnx` and `PrinterMelody.Tests.csproj`.
 - Removed blue tint from dark palette so all grays in `Theme.cs` and `PianoRollControl.cs` are strictly neutral (`R == G == B`).

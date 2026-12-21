@@ -9,7 +9,7 @@ namespace PrinterMelody.App;
 /// </summary>
 internal static class MelodyPresets
 {
-    public sealed record Preset(string Name, int Bpm, Note[] Notes);
+    public sealed record Preset(string Name, int Bpm, Note[] Notes, bool IsUser = false, string? FilePath = null);
 
     public static readonly Preset[] All =
     {
