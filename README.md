@@ -6,6 +6,15 @@ A dark-theme **Piano Roll DAW** for composing custom start/end/alert melodies fo
 
 > Unofficial community tool. Not affiliated with or endorsed by Creality.
 
+## What's New in v1.2.0
+
+- **Structured 4-Zone Studio Layout:** Dedicated global header with centered 3-slot Sound Pack tabs (`START · M1`, `END · M2`, `ALERT · M3`), left Melody Library sidebar, Playback & Audio card (with live oscilloscope, Soft/Piezo tone toggle, and volume slider), Compose & Import card, unified Piano Roll card (`GRID`, `INPUT`, `TRANSFORM`, `VIEW`), and dedicated Printer Connection / Deploy deck.
+- **Persistent Exe-Directory Melody Library:** Automatically scans the executable folder and `Melodies\` subfolder for `.json`, `.mid`, and `.midi` files. Imported melodies (`Open`, `MIDI`, `RTTTL`, drag-and-drop) are saved permanently to `Melodies\` with a `USER` filter pill and right-click delete.
+- **32 Built-In Presets (29 Verified):** Added 10 new iconic melodies (`Game of Thrones`, `Pirates of the Caribbean`, `Star Wars Main Theme`, `Zelda Main Theme`, `Cantina Band`, `Mii Channel Theme`, `Never Gonna Give You Up`, `Doom E1M1`, `The Simpsons`, `Green Hill Zone`) and verified/promoted `Take On Me` and `Megalovania` (full 4-phrase D-C-B-Bb riff).
+- **Live Oscilloscope, MIDI/RTTTL Import & Mood Generator:** Real-time waveform trace synced to playback, pure-C# Standard MIDI File (`.mid`) lead-line importer with drag-and-drop, RTTTL ringtone importer, and algorithmic mood melody generator (`Triumph`, `Retro 8b`, `Sci-Fi`, `Alert`, `Calm`, `Playful`).
+- **Advanced Piano Roll DAW Tools:** Draggable scrollbars, multi-select marquee (`Shift+drag`), Redo (`Ctrl+Y`), Copy/Paste/Duplicate, Scale Guide highlighting, Piezo sweet-spot stripe (`C5-C6`), ghost placement preview, step-recording with PC keyboard piano (`Z-M`, `Q-I`), Reverse/Stretch (`÷2`/`×2`), Fit, WAV/SH export, and read-only Moonraker IP discovery (`Find`).
+- **Interactive Startup Tutorial Wizard:** 6-step wizard on launch that disables non-focused sections, leaves the active container enabled for live exploration, supports closing via `X`/`Esc`/`Skip`, and can be replayed via `?`.
+
 ## What's New in v1.1.0
 
 - **Dark Piano Roll DAW:** Replaced the legacy note list with a custom-drawn, double-buffered monophonic piano roll (`C4`-`C7`) with clickable piano keys, click-to-place notes, drag-to-move, drag-edge-to-resize, right-click delete, live playhead, undo stack (60 steps), loop mode, transpose, and dark native Windows titlebar.
