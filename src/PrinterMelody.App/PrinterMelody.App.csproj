@@ -5,12 +5,13 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <AssemblyName>SparkXMelodyStudio</AssemblyName>
-    <Version>1.2.1</Version>
-    <AssemblyVersion>1.2.1.0</AssemblyVersion>
-    <FileVersion>1.2.1.0</FileVersion>
+    <Version>1.7.0</Version>
+    <AssemblyVersion>1.7.0.0</AssemblyVersion>
+    <FileVersion>1.7.0.0</FileVersion>
     <Title>Creality SparkX Melody Studio</Title>
     <AssemblyTitle>Creality SparkX Melody Studio</AssemblyTitle>
     <Product>Creality SparkX Melody Studio</Product>
@@ -23,8 +24,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="PrinterMelody.Tests" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="SSH.NET" Version="2026.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WithCulture=false: "it" in the name must not turn the catalogue into a satellite assembly. -->
+    <EmbeddedResource Include="Resources\Strings.it.json" LogicalName="PrinterMelody.Strings.it.json" WithCulture="false" />
   </ItemGroup>
 
   <ItemGroup>

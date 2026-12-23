@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The .slnx solution needs SDK 9.0.200 or later; the app targets .NET 8.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+
+      - name: Restore
+        run: dotnet restore PrinterMelody.slnx
+
+      - name: Build (warnings are errors)
+        run: dotnet build PrinterMelody.slnx -c Release --no-restore -warnaserror
+
+      - name: Test with coverage
+        run: >
+          dotnet test PrinterMelody.slnx -c Release --no-build --blame-hang-timeout 90s
+          --collect:"XPlat Code Coverage" --results-directory artifacts/test-results
+          --logger "trx;LogFileName=tests.trx"
+
+      - name: Coverage gate
+        shell: pwsh
+        run: ./build/coverage-gate.ps1 -Results artifacts/test-results -Minimum 60
+
+      # End to end over real SSH against a local stand-in printer; no printer is contacted.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Printer emulator tests (SSH)
+        shell: pwsh
+        run: ./tests/printer-emulator/run-tests.ps1 -Configuration Release -NoBuild
+
+      - name: Keep test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            artifacts/test-results
+            artifacts/printer-emulator/emulator.log
+          retention-days: 14
+
+  release:
+    name: Publish the release
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+
+      # Signing is optional: add the repository secrets SIGNING_CERT_BASE64 and SIGNING_CERT_PASSWORD to enable it.
+      - name: Publish (self-contained, single file)
+        shell: pwsh
+        env:
+          SIGNING_CERT_BASE64: ${{ secrets.SIGNING_CERT_BASE64 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          ./build/publish.ps1 -Version $version
+
+      - name: Attach to the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/publish/*.zip
+            artifacts/publish/*.zip.sha256
+          generate_release_notes: true

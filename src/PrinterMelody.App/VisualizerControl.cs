@@ -6,7 +6,7 @@ namespace PrinterMelody.App;
 internal sealed class VisualizerControl : Control
 {
     private float[] _samples = Array.Empty<float>();
-    private string _label = "IDLE";
+    private string _label = PrinterMelody.Core.Localizer.T("IDLE");
 
     public VisualizerControl()
     {
@@ -29,6 +29,7 @@ internal sealed class VisualizerControl : Control
 
     public void Clear(string label = "IDLE")
     {
+        label = PrinterMelody.Core.Localizer.T(label);
         if (_samples.Length == 0 && _label == label) return;
         _samples = Array.Empty<float>();
         _label = label;

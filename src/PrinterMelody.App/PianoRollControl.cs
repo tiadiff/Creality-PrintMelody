@@ -1,6 +1,8 @@
 using System.Drawing.Drawing2D;
 using PrinterMelody.Core;
 
+using static PrinterMelody.Core.Localizer;
+
 namespace PrinterMelody.App;
 
 public enum ScaleType
@@ -17,7 +19,7 @@ public enum ScaleType
 /// Features: draggable scrollbars, multi-select marquee, undo/redo, copy/paste/duplicate,
 /// scale guide highlighting, step-recording, piezo sweet-spot marker, fit-to-view, reverse, stretch, and live Hz/period readout.
 /// </summary>
-internal sealed class PianoRollControl : Control
+internal sealed partial class PianoRollControl : Control
 {
     public sealed class RollNote
     {
@@ -28,7 +30,7 @@ internal sealed class PianoRollControl : Control
         public double EndBeat => StartBeat + DurationBeats;
         public string Name => Melody.NoteNames[Midi % 12];
         public int Octave => (Midi / 12) - 1;
-        public string Label => $"{Name}{Octave}";
+        public string Label => NoteNaming.Of(Midi);
 
         public RollNote Clone() => new() { Midi = Midi, StartBeat = StartBeat, DurationBeats = DurationBeats };
     }
@@ -37,19 +39,19 @@ internal sealed class PianoRollControl : Control
     private const int MaxMidi = 96; // C7
     private const int PitchCount = MaxMidi - MinMidi + 1;
 
-    private const int SweetSpotMinMidi = 72; // C5
-    private const int SweetSpotMaxMidi = 84; // C6
 
-    private const int KeyWidth = 64;
-    private const int RulerHeight = 28;
-    private const int ScrollBarSize = 11;
-    private const int ResizeHandlePx = 8;
+    private int KeyWidth => LogicalToDeviceUnits(64);
+    private int RulerHeight => LogicalToDeviceUnits(28);
+    private int ScrollBarSize => LogicalToDeviceUnits(11);
+    private int ResizeHandlePx => LogicalToDeviceUnits(8);
 
-    private readonly int _rowHeight = 19;
+    private int _rowHeight => LogicalToDeviceUnits(19);
     private double _beatWidth = 62.0;
     private double _snapBeats = 0.5;
     private int _totalBeats = 24;
     private int _bpm = 150;
+    private TimeSignature _signature = TimeSignature.Common;
+    private double _pickup;
 
     private int _scrollX;
     private int _scrollY;
@@ -60,17 +62,29 @@ internal sealed class PianoRollControl : Control
     private readonly List<RollNote> _notes = new();
     private readonly List<RollNote> _selected = new();
     private readonly List<RollNote> _clipboard = new();
-    private readonly Stack<List<RollNote>> _undoStack = new();
-    private readonly Stack<List<RollNote>> _redoStack = new();
+    private sealed record RollState(List<RollNote> Notes, double Tail, double StepCursor, int Bpm, TimeSignature Signature, double Pickup,
+        string Label = "Edit");
+    private sealed class SlotHistory
+    {
+        public readonly Stack<RollState> Undo = new();
+        public readonly Stack<RollState> Redo = new();
+    }
+    private readonly SlotHistory[] _history = [new(), new(), new()];
+    private int _slot;
+    private Stack<RollState> _undoStack => _history[_slot].Undo;
+    private Stack<RollState> _redoStack => _history[_slot].Redo;
+    private RollNote[]? _transformPreview;
 
     private double _playheadBeat = -1;
+    // An explicit rest is part of the melody; a stale edit cursor is not.
+    private double _trailingRestBeats;
     private double _stepCursorBeat;
     private int _pressedKeyMidi = -1;
     private int _hoverMidi = -1;
     private double _hoverBeat = -1;
     private bool _stepRecordEnabled;
 
-    private enum DragMode { None, Move, Resize, KeyPress, RulerScrub, Marquee, Pan, ScrollH, ScrollV }
+    private enum DragMode { None, Move, Resize, KeyPress, RulerScrub, Range, Marquee, Pan, ScrollH, ScrollV }
     private DragMode _dragMode = DragMode.None;
     private RollNote? _dragNote;
     private double _dragStartOffsetBeats;
@@ -78,7 +92,7 @@ internal sealed class PianoRollControl : Control
     private double _dragOriginStart;
     private Dictionary<RollNote, (int Midi, double Start)>? _dragGroupOrigins;
     private int _dragLastAuditionMidi = -1;
-    private List<RollNote>? _dragSnapshot;
+    private RollState? _dragSnapshot;
     private Point _panStartMouse;
     private int _panStartScrollX;
     private int _panStartScrollY;
@@ -94,13 +108,73 @@ internal sealed class PianoRollControl : Control
     public double SnapBeats
     {
         get => _snapBeats;
-        set { _snapBeats = Math.Clamp(value, 0.25, 2.0); Invalidate(); }
+        set { _snapBeats = Math.Clamp(value, 0.125, 2.0); Invalidate(); }
     }
 
     public int Bpm
     {
         get => _bpm;
-        set { _bpm = Math.Clamp(value, 30, 300); Invalidate(); }
+        set
+        {
+            int bpm = Math.Clamp(value, 30, 300);
+            if (bpm == _bpm) return;
+            PushUndo(label: "Tempo");
+            _bpm = bpm;
+            Invalidate();
+            NotesChanged?.Invoke();
+        }
+    }
+
+    /// <summary>The time signature of the slot: the grid, the ruler, the sheet and the score exports follow it.</summary>
+    public TimeSignature TimeSignature => _signature;
+
+    /// <summary>Beats before the first full bar, when the tune starts on an upbeat.</summary>
+    public double Pickup => _pickup;
+
+    /// <summary>
+    /// Changes the time signature and the pickup together, as one step that can be undone. A pickup is rounded to
+    /// the 1/960-beat grid and dropped when it would fill a whole bar.
+    /// </summary>
+    public void SetTime(TimeSignature signature, double pickup)
+    {
+        pickup = double.IsFinite(pickup) ? Math.Round(Math.Max(0, pickup) * 960) / 960 : 0;
+        if (pickup >= signature.BarBeats - 1e-9) pickup = 0;
+        if (signature == _signature && Math.Abs(pickup - _pickup) < 1e-9) return;
+        PushUndo(label: "Time signature");
+        _signature = signature;
+        _pickup = pickup;
+        Invalidate();
+        NotesChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Where bars start between two beats, with their numbers as on the sheet: a pickup is bar 0 at the start, bar 1
+    /// starts where the pickup ends and every bar lasts the length of the time signature.
+    /// </summary>
+    internal IEnumerable<(double Beat, int Number)> BarLines(double from, double to)
+    {
+        double length = _signature.BarBeats;
+        if (_pickup > 0 && from <= 1e-9 && to >= -1e-9) yield return (0, 0);
+        int k = Math.Max(0, (int)Math.Ceiling((from - _pickup) / length - 1e-9));
+        for (double beat = _pickup + k * length; beat <= to + 1e-9; beat = _pickup + ++k * length)
+            yield return (beat, k + 1);
+    }
+
+    private bool IsBarLine(double beat) => BarLines(beat - 1e-6, beat + 1e-6).Any();
+
+    /// <summary>The beat of its bar a beat falls on, from 1: in a pickup of one beat in 3/4 the first note is on beat 3.</summary>
+    internal int BeatInBar(double beat)
+    {
+        double length = _signature.BarBeats;
+        double inBar = ((beat - _pickup) % length + length) % length;
+        return (int)Math.Floor(inBar + 1e-6) + 1;
+    }
+
+    /// <summary>The bar and beat of a position, as the clock shows them: the pickup is bar 0.</summary>
+    internal (int Bar, int Beat) PositionOf(double beat)
+    {
+        int bar = _pickup > 0 && beat < _pickup - 1e-9 ? 0 : (int)Math.Floor((beat - _pickup) / _signature.BarBeats + 1e-9) + 1;
+        return (bar, BeatInBar(beat));
     }
 
     public ScaleType ScaleType
@@ -121,14 +195,17 @@ internal sealed class PianoRollControl : Control
         set
         {
             _stepRecordEnabled = value;
-            if (value)
-                _stepCursorBeat = _notes.Count > 0 ? _notes.Max(n => n.EndBeat) : 0;
+            if (value) _stepCursorBeat = TotalBeats;
             Invalidate();
         }
     }
 
+    internal bool EndMarkerInView => TotalBeats * _beatWidth - _scrollX <= GridViewport.Width;
     public int NoteCount => _notes.Count;
-    public double TotalBeats => _notes.Count > 0 ? _notes.Max(n => n.EndBeat) : 0;
+    public int ShortNoteCount => _notes.Count(TooShort);
+    private bool TooShort(RollNote note) => note.DurationBeats * 60 / _bpm < ScriptGenerator.MinimumToneSeconds - 1e-9;
+    private double LastNoteEnd => _notes.Count > 0 ? _notes.Max(n => n.EndBeat) : 0;
+    public double TotalBeats => LastNoteEnd + _trailingRestBeats;
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
     public bool HasSelection => _selected.Count > 0;
@@ -140,7 +217,7 @@ internal sealed class PianoRollControl : Control
         {
             if (Math.Abs(_playheadBeat - value) < 0.001) return;
             _playheadBeat = value;
-            if (value >= 0)
+            if (value >= 0 && Follow)
             {
                 int viewW = GridViewport.Width;
                 int px = (int)(value * _beatWidth);
@@ -217,9 +294,12 @@ internal sealed class PianoRollControl : Control
         };
     }
 
-    private void PushUndo()
+    private RollState Snapshot() => new(_notes.Select(n => n.Clone()).ToList(), _trailingRestBeats, _stepCursorBeat, _bpm, _signature, _pickup);
+
+    private void PushUndo(RollState? snapshot = null, string label = "Edit")
     {
-        _undoStack.Push(_notes.Select(n => n.Clone()).ToList());
+        _transformPreview = null;
+        _undoStack.Push((snapshot ?? Snapshot()) with { Label = label });
         _redoStack.Clear();
         if (_undoStack.Count > 80)
         {
@@ -229,34 +309,48 @@ internal sealed class PianoRollControl : Control
         }
     }
 
-    public void Undo()
+    public void Undo() => RestoreState(_undoStack, _redoStack, notify: true);
+    public void Redo() => RestoreState(_redoStack, _undoStack, notify: true);
+
+    /// <summary>Newest first: the action each Undo would revert.</summary>
+    // Labels stay English inside the history and are translated when shown.
+    public IReadOnlyList<string> UndoHistory => _undoStack.Select(s => T(s.Label)).ToArray();
+    public string? NextUndo => _undoStack.TryPeek(out var state) ? T(state.Label) : null;
+    public string? NextRedo => _redoStack.TryPeek(out var state) ? T(state.Label) : null;
+
+    /// <summary>Reverts several actions with a single re-render.</summary>
+    public void UndoSteps(int count)
     {
-        if (_undoStack.Count == 0) return;
-        _redoStack.Push(_notes.Select(n => n.Clone()).ToList());
-        _notes.Clear();
-        _notes.AddRange(_undoStack.Pop());
-        _selected.Clear();
-        EnsureGridCapacity();
-        Invalidate();
-        NotesChanged?.Invoke();
+        bool changed = false;
+        for (int i = 0; i < count && RestoreState(_undoStack, _redoStack, notify: false); i++) changed = true;
+        if (changed) NotesChanged?.Invoke();
     }
 
-    public void Redo()
+    private bool RestoreState(Stack<RollState> source, Stack<RollState> destination, bool notify)
     {
-        if (_redoStack.Count == 0) return;
-        _undoStack.Push(_notes.Select(n => n.Clone()).ToList());
+        if (!source.TryPop(out var state)) return false;
+        // The opposite stack replays the same action, so it keeps the same name.
+        destination.Push(Snapshot() with { Label = state.Label });
         _notes.Clear();
-        _notes.AddRange(_redoStack.Pop());
+        _notes.AddRange(state.Notes);
+        _trailingRestBeats = state.Tail;
+        _stepCursorBeat = state.StepCursor;
+        _bpm = state.Bpm;
+        _signature = state.Signature;
+        _pickup = state.Pickup;
+        _transformPreview = null;
         _selected.Clear();
         EnsureGridCapacity();
         Invalidate();
-        NotesChanged?.Invoke();
+        if (notify) NotesChanged?.Invoke();
+        return true;
     }
 
     public void SelectAll()
     {
         _selected.Clear();
         _selected.AddRange(_notes);
+        SelectionChanged?.Invoke();
         Invalidate();
     }
 
@@ -276,28 +370,16 @@ internal sealed class PianoRollControl : Control
         }
     }
 
-    public void PasteAtEnd()
+    private void AddNote(RollNote note)
     {
-        if (_clipboard.Count == 0) return;
-        PushUndo();
-        double anchor = _selected.Count > 0 ? _selected.Max(n => n.EndBeat) : (_notes.Count > 0 ? _notes.Max(n => n.EndBeat) : 0);
-        _selected.Clear();
-        foreach (var c in _clipboard)
-        {
-            var added = new RollNote
-            {
-                Midi = c.Midi,
-                StartBeat = anchor + c.StartBeat,
-                DurationBeats = c.DurationBeats,
-            };
-            _notes.Add(added);
-            EnforceMonophonic(added);
-            _selected.Add(added);
-        }
-        EnsureGridCapacity();
-        Invalidate();
-        NotesChanged?.Invoke();
+        // Notes placed after a rest turn it into an interior gap, not a second rest at the end.
+        if (_trailingRestBeats > 0 && note.EndBeat > LastNoteEnd)
+            _trailingRestBeats = Math.Max(0, TotalBeats - note.EndBeat);
+        _notes.Add(note);
+        EnforceMonophonic(note);
     }
+
+    public void PasteAtEnd() => InsertClipboard(Selection?.End ?? TotalBeats);
 
     public void DuplicateSelected()
     {
@@ -309,21 +391,29 @@ internal sealed class PianoRollControl : Control
     public void DeleteSelected()
     {
         if (_selected.Count == 0) return;
-        PushUndo();
+        PushUndo(label: "Delete");
         foreach (var n in _selected)
             _notes.Remove(n);
         _selected.Clear();
+        FinishDelete();
+    }
+
+    private void FinishDelete()
+    {
+        _stepCursorBeat = TotalBeats;
+        EnsureGridCapacity();
         Invalidate();
         NotesChanged?.Invoke();
     }
 
     public void ClearAll()
     {
-        if (_notes.Count == 0) return;
-        PushUndo();
+        if (TotalBeats == 0) return;
+        PushUndo(label: "Clear");
         _notes.Clear();
         _selected.Clear();
         _scrollX = 0;
+        _trailingRestBeats = 0;
         _stepCursorBeat = 0;
         Invalidate();
         NotesChanged?.Invoke();
@@ -334,9 +424,10 @@ internal sealed class PianoRollControl : Control
         var targets = selectedOnly && _selected.Count > 0 ? _selected.ToArray() : _notes.ToArray();
         if (targets.Length == 0) return;
 
-        PushUndo();
-        foreach (var n in targets)
-            n.Midi = Math.Clamp(n.Midi + semitones, MinMidi, MaxMidi);
+        semitones = Math.Clamp(semitones, MinMidi - targets.Min(n => n.Midi), MaxMidi - targets.Max(n => n.Midi));
+        if (semitones == 0) return;
+        PushUndo(label: "Transpose");
+        foreach (var n in targets) n.Midi += semitones;
 
         if (targets.Length == 1)
             NoteAudition?.Invoke(targets[0].Name, targets[0].Octave);
@@ -348,11 +439,13 @@ internal sealed class PianoRollControl : Control
     public void NudgeSelected(double deltaBeats)
     {
         if (_selected.Count == 0) return;
-        PushUndo();
-        foreach (var n in _selected)
-            n.StartBeat = Math.Max(0, n.StartBeat + deltaBeats);
+        deltaBeats = Math.Max(-_selected.Min(n => n.StartBeat), deltaBeats);
+        if (Math.Abs(deltaBeats) < 1e-9) return;
+        PushUndo(label: "Nudge");
+        foreach (var n in _selected) n.StartBeat += deltaBeats;
         foreach (var n in _selected.ToList())
             EnforceMonophonic(n);
+        _stepCursorBeat = TotalBeats;
         EnsureGridCapacity();
         Invalidate();
         NotesChanged?.Invoke();
@@ -360,46 +453,55 @@ internal sealed class PianoRollControl : Control
 
     public void ReverseMelody()
     {
-        if (_notes.Count < 2) return;
-        PushUndo();
-        double maxEnd = _notes.Max(n => n.EndBeat);
+        if (_notes.Count == 0) return;
+        PushUndo(label: "Reverse");
+        double maxEnd = TotalBeats;
+        _trailingRestBeats = _notes.Min(n => n.StartBeat);
         foreach (var n in _notes)
             n.StartBeat = Math.Max(0, maxEnd - n.EndBeat);
+        _stepCursorBeat = maxEnd;
         Invalidate();
         NotesChanged?.Invoke();
     }
 
     public void StretchMelody(double factor)
     {
-        if (_notes.Count == 0) return;
-        PushUndo();
+        if (TotalBeats == 0 || factor == 1 || !double.IsFinite(factor) || factor <= 0) return;
+        if (TotalBeats * factor > 16384 || _notes.Any(n => n.DurationBeats * factor < 0.0001)) return;
+        PushUndo(label: "Change speed");
+        // Scale every boundary uniformly. Snap is an editing aid, not a time resolution.
+        _trailingRestBeats *= factor;
         foreach (var n in _notes)
         {
-            n.StartBeat = Math.Max(0, Math.Round((n.StartBeat * factor) / 0.25) * 0.25);
-            n.DurationBeats = Math.Max(0.25, Math.Round((n.DurationBeats * factor) / 0.25) * 0.25);
+            n.StartBeat *= factor;
+            n.DurationBeats *= factor;
         }
-        foreach (var n in _notes.OrderBy(x => x.StartBeat).ToList())
-            EnforceMonophonic(n);
+        _stepCursorBeat = TotalBeats;
         EnsureGridCapacity();
         FitToMelody();
         NotesChanged?.Invoke();
     }
 
+    public void EndTransformPreview()
+    {
+        _transformPreview = null;
+        Invalidate();
+    }
+
     public void InsertStepNote(int midi)
     {
-        midi = Math.Clamp(midi, MinMidi, MaxMidi);
+        midi = InputPitch(Math.Clamp(midi, MinMidi, MaxMidi));
         NoteAudition?.Invoke(Melody.NoteNames[midi % 12], (midi / 12) - 1);
         if (!_stepRecordEnabled) return;
 
-        PushUndo();
+        PushUndo(label: "Step note");
         var note = new RollNote
         {
             Midi = midi,
             StartBeat = _stepCursorBeat,
             DurationBeats = _snapBeats,
         };
-        _notes.Add(note);
-        EnforceMonophonic(note);
+        AddNote(note);
         _selected.Clear();
         _selected.Add(note);
         _stepCursorBeat += _snapBeats;
@@ -418,15 +520,18 @@ internal sealed class PianoRollControl : Control
     public void InsertStepRest()
     {
         if (!_stepRecordEnabled) return;
+        PushUndo(label: "Step rest");
         _stepCursorBeat += _snapBeats;
+        _trailingRestBeats = Math.Max(_trailingRestBeats, _stepCursorBeat - LastNoteEnd);
         EnsureGridCapacity();
         Invalidate();
+        NotesChanged?.Invoke();
     }
 
     public void FitToMelody()
     {
         var vp = GridViewport;
-        if (_notes.Count == 0)
+        if (TotalBeats == 0 || vp.Width < 40)
         {
             _beatWidth = 62.0;
             _scrollX = 0;
@@ -436,11 +541,11 @@ internal sealed class PianoRollControl : Control
             return;
         }
 
-        double maxEnd = Math.Max(4.0, _notes.Max(n => n.EndBeat) + 1.0);
-        _beatWidth = Math.Clamp((vp.Width - 20) / maxEnd, 24.0, 110.0);
+        double maxEnd = Math.Max(4.0, TotalBeats + 1.0);
+        _beatWidth = Math.Min(Math.Max(1, vp.Width - 16) / maxEnd, 110.0);
         _scrollX = 0;
 
-        double avgMidi = _notes.Average(n => n.Midi);
+        double avgMidi = _notes.Count == 0 ? 72 : _notes.Average(n => n.Midi);
         int targetRow = MaxMidi - (int)Math.Round(avgMidi);
         _scrollY = Math.Max(0, (targetRow * _rowHeight) - (vp.Height / 2));
 
@@ -449,18 +554,52 @@ internal sealed class PianoRollControl : Control
         Invalidate();
     }
 
-    public void LoadFromMelody(Melody melody)
+    public void LoadFromMelody(Melody melody) => Load(melody, clearHistory: true);
+
+    public void SwitchSlot(int slot, Melody melody)
     {
+        _slot = slot;
+        Load(melody, clearHistory: false);
+    }
+
+    public void ResetHistory()
+    {
+        foreach (var history in _history)
+        {
+            history.Undo.Clear();
+            history.Redo.Clear();
+        }
+    }
+
+    public void ReplaceWith(Melody melody)
+    {
+        melody.Validate();
+        PushUndo(label: "Replace melody");
+        Load(melody, clearHistory: false);
+    }
+
+    private void Load(Melody melody, bool clearHistory)
+    {
+        melody.Validate();
+        _transformPreview = null;
+        _dragMode = DragMode.None;
+        _loop = null;
+        _dragSnapshot = null;
         _notes.Clear();
         _selected.Clear();
-        _undoStack.Clear();
-        _redoStack.Clear();
-        _bpm = Math.Clamp(melody.Bpm, 30, 300);
+        if (clearHistory)
+        {
+            _undoStack.Clear();
+            _redoStack.Clear();
+        }
+        _bpm = melody.Bpm;
+        _signature = melody.TimeSignature;
+        _pickup = melody.Pickup;
 
         double cursor = 0;
         foreach (var n in melody.Notes)
         {
-            double dur = Math.Max(0.25, n.Beats);
+            double dur = n.Beats;
             if (!n.IsRest)
             {
                 int semitone = Array.IndexOf(Melody.NoteNames, n.Name.ToUpperInvariant());
@@ -473,6 +612,7 @@ internal sealed class PianoRollControl : Control
             cursor += dur;
         }
 
+        _trailingRestBeats = Math.Max(0, cursor - LastNoteEnd);
         _stepCursorBeat = cursor;
         EnsureGridCapacity();
         FitToMelody();
@@ -481,14 +621,14 @@ internal sealed class PianoRollControl : Control
 
     public Melody ExportToMelody(int bpm)
     {
-        var melody = new Melody { Bpm = bpm };
+        var melody = new Melody { Bpm = bpm, TimeSignature = _signature, Pickup = _pickup };
         var ordered = _notes.OrderBy(n => n.StartBeat).ToList();
         double cursor = 0;
 
         foreach (var n in ordered)
         {
             double start = Math.Max(0, n.StartBeat);
-            double end = Math.Max(start + 0.25, n.EndBeat);
+            double end = n.EndBeat;
             if (start < cursor)
             {
                 start = cursor;
@@ -496,13 +636,15 @@ internal sealed class PianoRollControl : Control
             }
 
             double gap = start - cursor;
-            if (gap >= 0.05)
-                melody.Notes.Add(new Note("R", 0, Math.Round(gap, 4)));
+            if (gap > 1e-8)
+                melody.Notes.Add(new Note("R", 0, Math.Round(gap, 8)));
 
-            melody.Notes.Add(new Note(n.Name, n.Octave, Math.Round(end - start, 4)));
+            melody.Notes.Add(new Note(n.Name, n.Octave, Math.Round(end - start, 8)));
             cursor = end;
         }
 
+        double tail = Math.Round(_trailingRestBeats, 8);
+        if (tail > 0) melody.Notes.Add(new Note("R", 0, tail));
         return melody;
     }
 
@@ -531,14 +673,14 @@ internal sealed class PianoRollControl : Control
             else if (other.StartBeat < active.StartBeat && other.EndBeat > active.StartBeat)
             {
                 other.DurationBeats = active.StartBeat - other.StartBeat;
-                if (other.DurationBeats < 0.24) { _notes.RemoveAt(i); _selected.Remove(other); }
+                if (other.DurationBeats < 0.0001) { _notes.RemoveAt(i); _selected.Remove(other); }
             }
             else
             {
                 double newStart = active.EndBeat;
                 other.DurationBeats = other.EndBeat - newStart;
                 other.StartBeat = newStart;
-                if (other.DurationBeats < 0.24) { _notes.RemoveAt(i); _selected.Remove(other); }
+                if (other.DurationBeats < 0.0001) { _notes.RemoveAt(i); _selected.Remove(other); }
             }
         }
     }
@@ -566,7 +708,7 @@ internal sealed class PianoRollControl : Control
     private Rectangle NoteRect(RollNote note)
     {
         int x = KeyWidth + (int)Math.Round(note.StartBeat * _beatWidth) - _scrollX;
-        int w = Math.Max(8, (int)Math.Round(note.DurationBeats * _beatWidth) - 1);
+        int w = Math.Max(2, (int)Math.Round(note.DurationBeats * _beatWidth) - 1);
         int row = MaxMidi - note.Midi;
         int y = RulerHeight + (row * _rowHeight) - _scrollY + 1;
         return new Rectangle(x, y, w, _rowHeight - 2);
@@ -594,7 +736,7 @@ internal sealed class PianoRollControl : Control
         int oct = (midi / 12) - 1;
         double hz = Melody.Frequency(name, oct);
         long periodNs = (long)Math.Round(1e9 / hz);
-        return $"{name}{oct} · {hz:0.0} Hz · {periodNs:N0} ns · Beat {beat + 1:0.##}";
+        return F("{0} · {1:0.0} Hz · {2:N0} ns · Beat {3:0.##}", NoteNaming.Of(midi), hz, periodNs, beat + 1);
     }
 
     protected override bool IsInputKey(Keys keyData) =>
@@ -653,17 +795,13 @@ internal sealed class PianoRollControl : Control
 
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Left && GridViewport.Contains(e.Location))
+        if (Tool != RollTool.Slice && e.Button == MouseButtons.Left && HitTestNote(e.Location, out _) != null)
         {
-            var hit = HitTestNote(e.Location, out _);
-            if (hit != null)
-            {
-                PushUndo();
-                _notes.Remove(hit);
-                _selected.Remove(hit);
-                Invalidate();
-                NotesChanged?.Invoke();
-            }
+            _dragMode = DragMode.None;
+            _dragSnapshot = null;
+            _dragNote = null;
+            _dragGroupOrigins = null;
+            if (SingleNote != null) EditNoteRequested?.Invoke();
         }
         base.OnMouseDoubleClick(e);
     }
@@ -733,37 +871,45 @@ internal sealed class PianoRollControl : Control
             return;
         }
 
-        // 3. Ruler scrub
-        if (e.X >= KeyWidth && e.Y < RulerHeight && e.Button == MouseButtons.Left)
+        // Click/drag the ruler to seek on release. Shift-drag defines a playback region.
+        if (e.X >= KeyWidth && e.Y < RulerHeight)
         {
-            double beat = SnapRound(BeatFromX(e.X));
-            _dragMode = DragMode.RulerScrub;
-            PlayheadSeek?.Invoke(beat);
+            if (e.Button == MouseButtons.Right) { SetLoop(null); return; }
+            if (e.Button != MouseButtons.Left) return;
+            double beat = Math.Min(TotalBeats, SnapRound(BeatFromX(e.X)));
+            if (ModifierKeys.HasFlag(Keys.Shift))
+            {
+                _dragMode = DragMode.Range;
+                _loopAnchor = beat;
+            }
+            else
+            {
+                _dragMode = DragMode.RulerScrub;
+                PlayheadBeat = beat;
+            }
             Invalidate();
             return;
         }
 
         if (!vp.Contains(e.Location)) return;
-
         var hit = HitTestNote(e.Location, out bool isResize);
         if (e.Button == MouseButtons.Right)
         {
-            if (hit != null)
+            if (hit != null && !_selected.Contains(hit))
             {
-                PushUndo();
-                if (_selected.Contains(hit) && _selected.Count > 1)
-                {
-                    foreach (var n in _selected) _notes.Remove(n);
-                    _selected.Clear();
-                }
-                else
-                {
-                    _notes.Remove(hit);
-                    _selected.Remove(hit);
-                }
+                _selected.Clear();
+                _selected.Add(hit);
+                SelectionChanged?.Invoke();
                 Invalidate();
-                NotesChanged?.Invoke();
             }
+            if (ModifierKeys.HasFlag(Keys.Control) && hit != null) DeleteSelected();
+            else MenuRequested?.Invoke(e.Location);
+            return;
+        }
+        if (e.Button == MouseButtons.Left && Tool == RollTool.Slice)
+        {
+            double beat = BeatFromX(e.X);
+            if (hit != null) SliceAt(ModifierKeys.HasFlag(Keys.Control) ? beat : SnapRound(beat));
             return;
         }
 
@@ -786,7 +932,7 @@ internal sealed class PianoRollControl : Control
             }
 
             _dragNote = hit;
-            _dragSnapshot = _notes.Select(n => n.Clone()).ToList();
+            _dragSnapshot = Snapshot();
             _dragLastAuditionMidi = hit.Midi;
 
             if (isResize)
@@ -806,8 +952,8 @@ internal sealed class PianoRollControl : Control
             return;
         }
 
-        // Shift+Drag empty grid = marquee multi-select
-        if (ModifierKeys.HasFlag(Keys.Shift))
+        // Shift+drag also works without switching to the Select tool.
+        if (Tool == RollTool.Select || ModifierKeys.HasFlag(Keys.Shift))
         {
             _dragMode = DragMode.Marquee;
             _marqueeStart = e.Location;
@@ -818,17 +964,16 @@ internal sealed class PianoRollControl : Control
         }
 
         // Place new note immediately
-        PushUndo();
+        PushUndo(label: "Draw note");
         double start = SnapFloor(BeatFromX(e.X));
-        int newMidi = MidiFromY(e.Y);
+        int newMidi = InputPitch(MidiFromY(e.Y));
         var created = new RollNote
         {
             Midi = newMidi,
             StartBeat = start,
             DurationBeats = _snapBeats,
         };
-        _notes.Add(created);
-        EnforceMonophonic(created);
+        AddNote(created);
         _selected.Clear();
         _selected.Add(created);
         _dragNote = created;
@@ -845,6 +990,8 @@ internal sealed class PianoRollControl : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         var vp = GridViewport;
+        if (_dragMode is DragMode.Move or DragMode.Resize or DragMode.Marquee)
+            AutoScrollAt(e.Location, vp);
 
         if (_dragMode == DragMode.ScrollH)
         {
@@ -904,25 +1051,33 @@ internal sealed class PianoRollControl : Control
             return;
         }
 
+        if (_dragMode == DragMode.Range)
+        {
+            _loop = BeatRange.Between(_loopAnchor, SnapRound(BeatFromX(e.X)), TotalBeats);
+            Invalidate();
+            return;
+        }
         if (_dragMode == DragMode.RulerScrub)
         {
-            PlayheadSeek?.Invoke(SnapRound(BeatFromX(e.X)));
+            PlayheadBeat = Math.Min(TotalBeats, SnapRound(BeatFromX(e.X)));
             return;
         }
 
         if (_dragMode == DragMode.Move && _dragNote != null && _dragGroupOrigins != null)
         {
             double newStart = SnapRound(BeatFromX(e.X) - _dragStartOffsetBeats);
-            int newMidi = MidiFromY(e.Y);
-            double dBeat = newStart - _dragOriginStart;
-            int dMidi = newMidi - _dragOriginMidi;
+            int newMidi = InputPitch(MidiFromY(e.Y));
+            var group = _dragGroupOrigins.Values;
+            double dBeat = Math.Max(newStart - _dragOriginStart, -group.Min(n => n.Start));
+            int dMidi = Math.Clamp(newMidi - _dragOriginMidi, MinMidi - group.Min(n => n.Midi), MaxMidi - group.Max(n => n.Midi));
+            newStart = _dragOriginStart + dBeat;
+            newMidi = _dragOriginMidi + dMidi;
 
             if (Math.Abs(newStart - _dragNote.StartBeat) > 0.001 || newMidi != _dragNote.Midi)
             {
                 if (_dragSnapshot != null)
                 {
-                    _undoStack.Push(_dragSnapshot);
-                    _redoStack.Clear();
+                    PushUndo(_dragSnapshot, "Move");
                     _dragSnapshot = null;
                 }
 
@@ -947,17 +1102,16 @@ internal sealed class PianoRollControl : Control
         {
             double rawEnd = BeatFromX(e.X);
             double snappedEnd = Math.Max(_dragNote.StartBeat + _snapBeats, Math.Ceiling(rawEnd / _snapBeats) * _snapBeats);
-            double newDur = Math.Max(0.25, snappedEnd - _dragNote.StartBeat);
+            double newDur = Math.Max(_snapBeats, snappedEnd - _dragNote.StartBeat);
             if (Math.Abs(newDur - _dragNote.DurationBeats) > 0.001)
             {
                 if (_dragSnapshot != null)
                 {
-                    _undoStack.Push(_dragSnapshot);
-                    _redoStack.Clear();
+                    PushUndo(_dragSnapshot, "Resize");
                     _dragSnapshot = null;
                 }
                 _dragNote.DurationBeats = newDur;
-                HoverInfoChanged?.Invoke($"{_dragNote.Label} · {newDur:0.##} beat(s) · {newDur * (60.0 / _bpm):0.00} s");
+                HoverInfoChanged?.Invoke(F("{0} · {1:0.##} beat(s) · {2:0.00} s", _dragNote.Label, newDur, newDur * (60.0 / _bpm)));
                 Invalidate();
             }
             return;
@@ -968,6 +1122,7 @@ internal sealed class PianoRollControl : Control
         {
             int midi = MidiFromY(e.Y);
             double beat = SnapFloor(BeatFromX(e.X));
+            if (Tool == RollTool.Draw) midi = InputPitch(midi);
             if (midi != _hoverMidi || Math.Abs(beat - _hoverBeat) > 0.001)
             {
                 _hoverMidi = midi;
@@ -977,7 +1132,7 @@ internal sealed class PianoRollControl : Control
             }
 
             var hit = HitTestNote(e.Location, out bool isResize);
-            Cursor = hit == null ? (ModifierKeys.HasFlag(Keys.Shift) ? Cursors.Arrow : Cursors.Cross)
+            Cursor = Tool == RollTool.Slice ? Cursors.VSplit : hit == null ? (Tool == RollTool.Select ? Cursors.Arrow : Cursors.Cross)
                                  : (isResize ? Cursors.SizeWE : Cursors.Hand);
         }
         else if (e.X < KeyWidth && e.Y >= RulerHeight && e.Y < Height - ScrollBarSize)
@@ -988,7 +1143,7 @@ internal sealed class PianoRollControl : Control
             {
                 _hoverMidi = midi;
                 double hz = Melody.Frequency(Melody.NoteNames[midi % 12], (midi / 12) - 1);
-                HoverInfoChanged?.Invoke($"{Melody.NoteNames[midi % 12]}{(midi / 12) - 1} · {hz:0.0} Hz");
+                HoverInfoChanged?.Invoke($"{NoteNaming.Of(midi)} · {hz:0.0} Hz");
                 Invalidate();
             }
         }
@@ -1010,10 +1165,13 @@ internal sealed class PianoRollControl : Control
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if (_dragMode is DragMode.Move or DragMode.Resize && _dragNote != null)
+        if (_dragMode == DragMode.Range) SetLoop(BeatRange.Between(_loopAnchor, SnapRound(BeatFromX(e.X)), TotalBeats));
+        if (_dragMode == DragMode.RulerScrub) PlayheadSeek?.Invoke(_playheadBeat);
+        if (_dragMode is DragMode.Move or DragMode.Resize && _dragNote != null && _dragSnapshot == null)
         {
             foreach (var n in _selected.ToList())
                 EnforceMonophonic(n);
+            _stepCursorBeat = TotalBeats;
             EnsureGridCapacity();
             NotesChanged?.Invoke();
         }
@@ -1023,6 +1181,7 @@ internal sealed class PianoRollControl : Control
         _dragSnapshot = null;
         _marqueeRect = Rectangle.Empty;
         _pressedKeyMidi = -1;
+        SelectionChanged?.Invoke();
         Cursor = Cursors.Default;
         Invalidate();
     }
@@ -1041,7 +1200,8 @@ internal sealed class PianoRollControl : Control
         if (ModifierKeys.HasFlag(Keys.Control))
         {
             double anchorBeat = BeatFromX(e.X);
-            _beatWidth = Math.Clamp(_beatWidth + (step < 0 ? 12 : -12), 24, 140);
+            double fit = Math.Max(1, GridViewport.Width - 16) / Math.Max(4, TotalBeats + 1);
+            _beatWidth = Math.Clamp(_beatWidth * (step < 0 ? 1.2 : 1 / 1.2), Math.Min(8, fit), 160);
             _scrollX = (int)Math.Max(0, anchorBeat * _beatWidth - (e.X - KeyWidth));
             ClampScroll();
         }
@@ -1104,6 +1264,7 @@ internal sealed class PianoRollControl : Control
 
         // Vertical beat lines
         double subStep = _snapBeats;
+        while (subStep * _beatWidth < 4) subStep *= 2;
         double startBeat = Math.Floor(_scrollX / _beatWidth / subStep) * subStep;
         double endBeat = Math.Ceiling((_scrollX + vp.Width) / _beatWidth);
         for (double b = startBeat; b <= endBeat; b += subStep)
@@ -1111,14 +1272,24 @@ internal sealed class PianoRollControl : Control
             int x = KeyWidth + (int)Math.Round(b * _beatWidth) - _scrollX;
             if (x < vp.Left || x > vp.Right) continue;
 
-            bool isBar = Math.Abs(b % 4.0) < 0.001;
             bool isBeat = Math.Abs(b % 1.0) < 0.001;
-            using var vPen = new Pen(isBar ? Theme.GridBar : (isBeat ? Theme.GridBeat : Theme.GridSub), 1f);
+            using var vPen = new Pen(isBeat ? Theme.GridBeat : Theme.GridSub, 1f);
             g.DrawLine(vPen, x, vp.Top, x, vp.Bottom);
         }
+        // Bar lines follow the time signature, after the pickup.
+        using (var barPen = new Pen(Theme.GridBar, 1f))
+        {
+            foreach (var (barBeat, _) in BarLines(startBeat, endBeat))
+            {
+                int barX = KeyWidth + (int)Math.Round(barBeat * _beatWidth) - _scrollX;
+                if (barX >= vp.Left && barX <= vp.Right) g.DrawLine(barPen, barX, vp.Top, barX, vp.Bottom);
+            }
+        }
+
+        PaintPhraseLayers(g, vp);
 
         // Melody end marker line
-        if (_notes.Count > 0)
+        if (TotalBeats > 0)
         {
             int endX = KeyWidth + (int)Math.Round(TotalBeats * _beatWidth) - _scrollX;
             if (endX >= vp.Left && endX <= vp.Right)
@@ -1140,7 +1311,7 @@ internal sealed class PianoRollControl : Control
         }
 
         // 2. Ghost placement preview under mouse cursor (when hovering empty cell)
-        if (_dragMode == DragMode.None && _hoverMidi >= MinMidi && _hoverBeat >= 0 && !ModifierKeys.HasFlag(Keys.Shift))
+        if (Tool == RollTool.Draw && _dragMode == DragMode.None && _hoverMidi >= MinMidi && _hoverBeat >= 0 && !ModifierKeys.HasFlag(Keys.Shift))
         {
             bool occupied = _notes.Any(n => n.Midi == _hoverMidi && _hoverBeat >= n.StartBeat && _hoverBeat < n.EndBeat);
             if (!occupied)
@@ -1169,6 +1340,8 @@ internal sealed class PianoRollControl : Control
             var fill = isPlayingNow
                 ? Theme.AccentHover
                 : (isSelected ? Color.FromArgb(26, 206, 146) : Theme.Accent);
+            if (TooShort(note)) fill = Color.FromArgb(251, 191, 36);
+            else if (ColorByPitch && !isPlayingNow) fill = PitchColor(note.Midi, isSelected);
             var border = (isSelected || isPlayingNow) ? Theme.TextPrimary : Theme.AccentDark;
 
             using var path = Theme.RoundedRect(r, 4);
@@ -1193,6 +1366,12 @@ internal sealed class PianoRollControl : Control
                     Theme.AccentText,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
             }
+        }
+
+        if (_transformPreview != null)
+        {
+            using var previewPen = new Pen(Theme.TextPrimary, 1.5f) { DashStyle = DashStyle.Dash };
+            foreach (var n in _transformPreview) g.DrawRectangle(previewPen, NoteRect(n));
         }
 
         // 3. Marquee Selection Box
@@ -1225,39 +1404,58 @@ internal sealed class PianoRollControl : Control
             g.DrawLine(bp, 0, RulerHeight - 1, Width, RulerHeight - 1);
 
         g.SetClip(rulerRect);
+        if (LoopRegion is { } loop)
+        {
+            int left = KeyWidth + (int)Math.Round(loop.Start * _beatWidth) - _scrollX;
+            int span = Math.Max(1, (int)Math.Round(loop.Length * _beatWidth));
+            using var band = new SolidBrush(Color.FromArgb(56, Theme.Accent));
+            using var mark = new SolidBrush(Theme.Accent);
+            g.FillRectangle(band, left, 0, span, RulerHeight);
+            g.FillRectangle(mark, left, 0, span, 3);
+        }
         int firstBeat = (int)Math.Floor(_scrollX / _beatWidth);
         int lastBeat = (int)Math.Ceiling((_scrollX + rulerRect.Width) / _beatWidth);
-        for (int b = firstBeat; b <= lastBeat; b++)
+        int stride = 1;
+        while (_beatWidth * stride < 9) stride *= 2;
+        for (int b = firstBeat / stride * stride; b <= lastBeat; b += stride)
         {
+            // Bar lines and their numbers follow below.
+            if (IsBarLine(b)) continue;
             int x = KeyWidth + (int)Math.Round(b * _beatWidth) - _scrollX;
-            bool isBar = b % 4 == 0;
-            using var tickPen = new Pen(isBar ? Theme.GridBar : Theme.GridBeat, 1f);
-            g.DrawLine(tickPen, x, isBar ? 3 : 16, x, RulerHeight - 1);
-
-            if (isBar)
+            using var tickPen = new Pen(Theme.GridBeat, 1f);
+            g.DrawLine(tickPen, x, 16, x, RulerHeight - 1);
+            if (_beatWidth >= 50)
             {
-                int barNum = (b / 4) + 1;
-                double sec = b * (60.0 / _bpm);
-                TextRenderer.DrawText(g, $"{barNum}", Theme.UiSmallBold,
-                    new Rectangle(x + 4, 2, 24, 14), Theme.TextSecondary,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-                if (_beatWidth >= 32)
-                {
-                    TextRenderer.DrawText(g, $"{sec:0.0}s", new Font("Consolas", 6.75f),
-                        new Rectangle(x + 4, 14, 38, 12), Theme.TextHint,
-                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-                }
-            }
-            else if (_beatWidth >= 50)
-            {
-                TextRenderer.DrawText(g, $"{(b % 4) + 1}", Theme.UiSmall,
+                TextRenderer.DrawText(g, $"{BeatInBar(b)}", Theme.UiSmall,
                     new Rectangle(x + 3, 12, 18, 14), Theme.TextHint,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             }
         }
 
+        // Bars follow the time signature and are numbered as on the sheet: a pickup is bar 0, left unnumbered.
+        int labelEvery = Math.Max(1, (int)Math.Ceiling(stride * 4 / _signature.BarBeats - 1e-9));
+        using (var barTick = new Pen(Theme.GridBar, 1f))
+        {
+            foreach (var (barBeat, barNumber) in BarLines(firstBeat, lastBeat))
+            {
+                int x = KeyWidth + (int)Math.Round(barBeat * _beatWidth) - _scrollX;
+                g.DrawLine(barTick, x, 3, x, RulerHeight - 1);
+                if (barNumber == 0 || (barNumber - 1) % labelEvery != 0) continue;
+                double sec = barBeat * (60.0 / _bpm);
+                TextRenderer.DrawText(g, $"{barNumber}", Theme.UiSmallBold,
+                    new Rectangle(x + 4, 2, 24, 14), Theme.TextSecondary,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                if (_beatWidth >= 32)
+                {
+                    TextRenderer.DrawText(g, $"{sec:0.0}s", Theme.MonoCaption,
+                        new Rectangle(x + 4, 14, 38, 12), Theme.TextHint,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                }
+            }
+        }
+
         // End marker pill on ruler
-        if (_notes.Count > 0)
+        if (TotalBeats > 0)
         {
             int endX = KeyWidth + (int)Math.Round(TotalBeats * _beatWidth) - _scrollX;
             if (endX >= rulerRect.Left && endX <= rulerRect.Right)
@@ -1267,7 +1465,7 @@ internal sealed class PianoRollControl : Control
                 using var ep = new Pen(Theme.BorderStrong, 1f);
                 g.FillRectangle(eb, badge);
                 g.DrawRectangle(ep, badge);
-                TextRenderer.DrawText(g, "END", new Font("Segoe UI", 6.25f, FontStyle.Bold),
+                TextRenderer.DrawText(g, T("END"), Theme.SmallBadge,
                     badge, Theme.TextSecondary,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
@@ -1296,7 +1494,7 @@ internal sealed class PianoRollControl : Control
             bool active = midi == _pressedKeyMidi || (_playheadBeat >= 0 && _notes.Any(n => n.Midi == midi && _playheadBeat >= n.StartBeat && _playheadBeat < n.EndBeat));
             bool isC = midi % 12 == 0;
             bool inScale = IsInScale(midi);
-            bool inSweetSpot = midi is >= SweetSpotMinMidi and <= SweetSpotMaxMidi;
+            bool inSweetSpot = midi >= SweetSpotLow && midi <= SweetSpotHigh;
 
             var keyFill = active
                 ? Theme.Accent
@@ -1306,13 +1504,14 @@ internal sealed class PianoRollControl : Control
             using (var kb = new SolidBrush(keyFill))
                 g.FillRectangle(kb, rect);
 
-            if (black)
+            // An active black key is filled completely so its label stays legible.
+            if (black && !active)
             {
                 using var inset = new SolidBrush(Color.FromArgb(40, 40, 40));
                 g.FillRectangle(inset, 0, y, KeyWidth - 19, _rowHeight - 1);
             }
 
-            // Piezo sweet-spot stripe (C5–C6)
+            // Sweet-spot stripe: the buzzer's loudest octave, C5–C6 until a calibration measures another
             if (inSweetSpot && !active)
             {
                 using var sw = new SolidBrush(Theme.Accent);
@@ -1330,7 +1529,7 @@ internal sealed class PianoRollControl : Control
 
             if (isC || active || midi == _hoverMidi)
             {
-                string label = $"{Melody.NoteNames[midi % 12]}{(midi / 12) - 1}";
+                string label = NoteNaming.Of(midi);
                 var fg = active ? Theme.AccentText : (black ? Theme.TextSecondary : Color.FromArgb(24, 24, 24));
                 TextRenderer.DrawText(g, label, isC ? Theme.UiSmallBold : Theme.UiSmall,
                     new Rectangle(12, y, KeyWidth - 16, _rowHeight), fg,
@@ -1342,7 +1541,7 @@ internal sealed class PianoRollControl : Control
         // Top-left header cell
         using (var topLeftBrush = new SolidBrush(Theme.BgSurface))
             g.FillRectangle(topLeftBrush, 0, 0, KeyWidth, RulerHeight);
-        TextRenderer.DrawText(g, "PIANO", Theme.UiSmallBold, new Rectangle(0, 0, KeyWidth, RulerHeight),
+        TextRenderer.DrawText(g, T("PIANO"), Theme.UiSmallBold, new Rectangle(0, 0, KeyWidth, RulerHeight),
             Theme.TextHint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
         using var borderPen = new Pen(Theme.Border, 1f);
@@ -1355,7 +1554,7 @@ internal sealed class PianoRollControl : Control
         // 8. Empty-State Guidance
         if (_notes.Count == 0)
         {
-            string hint = "Click to add notes  ·  Drag edge to resize  ·  Right-click / double-click to delete  ·  Shift+drag to multi-select\nPC keyboard (Z-M, Q-I) plays notes live  ·  Enable STEP to record note by note";
+            string hint = T("Draw a note  ·  Drag its edge to resize  ·  Double-click for details  ·  Shift+drag to select\nPC keyboard (Z-M, Q-I) plays notes live  ·  Enable STEP to record note by note");
             TextRenderer.DrawText(g, hint, Theme.UiFont, vp, Theme.TextHint,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
         }
