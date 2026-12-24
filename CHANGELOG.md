@@ -52,6 +52,8 @@
 - Added tour tips for the Buzzer calibration, key sign-in, quiet hours, the language choice, update checks and the operation log.
 - Added clear, translated messages when the printer's SSH does not answer (switched off, hung, or closing before sign-in) and when the connection is lost in the middle of an operation, instead of SSH.NET's technical text. Copies an interrupted upload leaves on the printer are removed by the next successful installation or restore.
 - Fixed the connection strip staying on *Checking* after a read-only printer operation.
+- Fixed the studio's toolbars overlapping in windows about 1,110–1,170 px wide, most of all in Italian, whose captions are longer: the library now docks beside the editor from 1,170 logical pixels of width instead of 1,090, and opens over the editor below that.
+- The layout test of the studio window also runs in Italian, and skips, with the reason, a scaled case the screen cannot show at the studio's minimum width (on the 1024 × 768 display of a CI runner, Windows keeps windows narrower than that) instead of failing on a window nobody can see.
 
 ## 1.6.0 — 2026-12-22
 - Replaced the five-card wizard with a 19-step guided tour in six chapters: spotlight on the explained area, smart card placement, chapter navigation, keyboard control and seven hands-on exercises with confirmation.

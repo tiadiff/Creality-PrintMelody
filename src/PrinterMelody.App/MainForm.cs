@@ -6,6 +6,15 @@ namespace PrinterMelody.App;
 
 public sealed partial class MainForm : Form
 {
+    /// <summary>The narrowest window the studio lays out, in logical pixels.</summary>
+    internal const int MinimumWidth = 930;
+
+    /// <summary>
+    /// The body width, in logical pixels, from which the library docks beside the editor; below it the library opens
+    /// over the editor, so the toolbars keep the room their longest (Italian) captions need.
+    /// </summary>
+    internal const int DockedLibraryWidth = 1170;
+
     private readonly Previewer _previewer = new();
     private readonly PianoRollControl _pianoRoll = new() { Dock = DockStyle.Fill };
     private readonly PresetBrowserControl _browser = new() { Dock = DockStyle.Left };
@@ -119,7 +128,7 @@ public sealed partial class MainForm : Form
 
         Width = 1360;
         Height = 790;
-        MinimumSize = new Size(930, 540);
+        MinimumSize = new Size(MinimumWidth, 540);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Theme.BgWindow;
         ForeColor = Theme.TextPrimary;
@@ -251,7 +260,7 @@ public sealed partial class MainForm : Form
         Controls.Add(_headerBar);
         bodySplit.Layout += (_, _) =>
         {
-            bool compact = bodySplit.Width < LogicalToDeviceUnits(1090);
+            bool compact = bodySplit.Width < LogicalToDeviceUnits(DockedLibraryWidth);
             if (compact != _overlayLibrary)
             {
                 _overlayLibrary = compact;

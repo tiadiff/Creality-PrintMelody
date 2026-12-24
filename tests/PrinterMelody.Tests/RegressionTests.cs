@@ -470,18 +470,26 @@ public class StudioLayoutTests
     }
 
     [Theory]
-    [InlineData(930, 1f, true)]
-    [InlineData(930, 1f, false)]
-    [InlineData(1024, 1f, false)]
-    [InlineData(1120, 1f, true)]
-    [InlineData(1200, 1f, true)]
-    [InlineData(1280, 1f, false)]
-    [InlineData(1360, 1f, true)]
-    [InlineData(1360, 1.25f, true)]
-    [InlineData(1360, 1.5f, true)]
-    [InlineData(1360, 2f, false)]
-    public void ShownLayout_ControlsStayInsideAndDoNotOverlap(int width, float scale, bool printerOpen) => OnSta(() =>
+    [StudioLayoutCase(930, 1f, true)]
+    [StudioLayoutCase(930, 1f, false)]
+    [StudioLayoutCase(1024, 1f, false)]
+    [StudioLayoutCase(1110, 1f, true)]
+    [StudioLayoutCase(1120, 1f, true)]
+    [StudioLayoutCase(1200, 1f, true)]
+    [StudioLayoutCase(1280, 1f, false)]
+    [StudioLayoutCase(1360, 1f, true)]
+    [StudioLayoutCase(1360, 1.25f, true)]
+    [StudioLayoutCase(1360, 1.5f, true)]
+    [StudioLayoutCase(1360, 2f, false)]
+    // Italian captions are the longest: around the width where the library docks beside the editor, and scaled.
+    [StudioLayoutCase(1110, 1f, true, Localizer.Italian)]
+    [StudioLayoutCase(1140, 1f, true, Localizer.Italian)]
+    [StudioLayoutCase(1190, 1f, true, Localizer.Italian)]
+    [StudioLayoutCase(1230, 1f, false, Localizer.Italian)]
+    [StudioLayoutCase(1360, 1.25f, true, Localizer.Italian)]
+    public void ShownLayout_ControlsStayInsideAndDoNotOverlap(int width, float scale, bool printerOpen, string language) => OnSta(() =>
     {
+        using var scope = Localizer.Scope(language);
         using var form = new MainForm(offline: true)
         {
             ShowQuietly = true,
@@ -518,6 +526,33 @@ public class StudioLayoutTests
 
     private static string Name(System.Windows.Forms.Control c) =>
         string.IsNullOrEmpty(c.Text) ? c.GetType().Name : $"{c.GetType().Name} '{c.Text}'";
+
+    /// <summary>
+    /// A layout case of the studio window, skipped where this machine's screen cannot show it at the narrowest width
+    /// the studio supports. Windows keeps every window within the screen's maximum track size (1036 px wide on the
+    /// 1024 x 768 display of a CI runner), so a window scaled to 200 % there would come out narrower than any layout
+    /// the studio offers, and the case would test a window nobody can see. PRINTMELODY_TEST_SCREEN_WIDTH stands in for
+    /// the screen's limit, to see on a large screen which cases a CI runner skips.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+    public sealed class StudioLayoutCaseAttribute : Xunit.Sdk.DataAttribute
+    {
+        private readonly object[] _row;
+
+        public StudioLayoutCaseAttribute(int width, float scale, bool printerOpen, string language = Localizer.English)
+        {
+            _row = [width, scale, printerOpen, language];
+            int room = int.TryParse(Environment.GetEnvironmentVariable("PRINTMELODY_TEST_SCREEN_WIDTH"), out int simulated)
+                ? simulated
+                : System.Windows.Forms.SystemInformation.MaxWindowTrackSize.Width;
+            int shown = Math.Min((int)Math.Ceiling(width * scale), room);
+            int narrowest = (int)Math.Ceiling(MainForm.MinimumWidth * scale);
+            if (shown < narrowest)
+                Skip = $"This screen holds windows up to {shown} px wide, less than the {narrowest} px the studio needs at {scale:P0}.";
+        }
+
+        public override IEnumerable<object[]> GetData(System.Reflection.MethodInfo testMethod) => [_row];
+    }
 
     [Fact]
     public void Workbench_ReplacesLegacyDecksWithContextualTools()
